@@ -108,12 +108,8 @@ async function launchBrowser(env) {
 // Runs in every page before its own scripts: smooths over the usual headless-browser tells.
 function stealthInit() {
   Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-  Object.defineProperty(navigator, 'plugins', {
-    get: () => [
-      { name: 'Chrome PDF Plugin', filename: 'internal-pdf-viewer' },
-      { name: 'Chromium PDF Viewer', filename: 'internal-pdf-viewer' },
-    ],
-  });
+  // navigator.plugins is left alone: Chrome already has a real PluginArray, and a plain-array stand-in broke
+  // sites whose scripts call navigator.plugins.item(), so their application forms never rendered.
   Object.defineProperty(navigator, 'languages', { get: () => ['en-US', 'en'] });
   Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 8 });
   Object.defineProperty(navigator, 'deviceMemory', { get: () => 8 });
