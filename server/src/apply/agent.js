@@ -72,6 +72,7 @@ function factsFor(p) {
     `Prefers to work: ${p.work_pref || 'any'}`,
     `Authorized to work in the US: ${yn(p.work_authorized)}`,
     `Needs visa sponsorship: ${yn(p.needs_sponsorship)}`,
+    `U.S. citizen: ${yn(p.us_citizen)}`,
     `Willing to relocate: ${yn(d.relocate)}`,
     `Open to working in an office / on-site / hybrid: ${yn(d.onsite)}`,
     `Salary expectation: ${d.salary}`,
@@ -394,16 +395,27 @@ export function createApplier(
     const decline = combo.want === 'decline' || DECLINE.test(combo.want);
     const yesNo = combo.want.match(/^(yes|no)\b/i)?.[1];
     const typed = decline ? '' : yesNo || combo.want.slice(0, 40);
+    // Suggestions often load from the network after typing (Ashby's location box), so wait for them; and for
+    // a place ("Sacramento, CA") also try just the city, since suggestions spell the state out.
+    const city = !decline && !yesNo && /,/.test(typed) ? typed.split(',')[0].trim() : '';
+    const tries = decline || yesNo ? [typed] : [typed, city].filter(Boolean);
     try {
-      await input.click({ timeout: 3000 });
-      if (typed) await input.fill(typed);
-      await sleep(500);
-      const options = frame.locator('[role="option"]').filter({ visible: true });
-      const pattern = decline ? DECLINE : new RegExp(yesNo ? `^\\s*${yesNo}\\b` : escRe(typed.slice(0, 25)), 'i');
-      const match = options.filter({ hasText: pattern }).first();
-      if (await match.count()) {
-        await match.click({ timeout: 3000 });
-        return true;
+      for (const text of tries) {
+        await input.click({ timeout: 3000 });
+        if (text) {
+          await input.fill('');
+          await input.pressSequentially(text, { delay: 30 });
+        }
+        const options = frame.locator('[role="option"]').filter({ visible: true });
+        const pattern = decline ? DECLINE : new RegExp(yesNo ? `^\\s*${yesNo}\\b` : `^\\s*${escRe(text.slice(0, 25))}|\\b${escRe(text.slice(0, 25))}`, 'i');
+        const match = options.filter({ hasText: pattern }).first();
+        for (let waited = 0; waited < 5000; waited += 250) {
+          if (await match.count()) {
+            await match.click({ timeout: 3000 });
+            return true;
+          }
+          await sleep(250);
+        }
       }
       await input.press('Escape').catch(() => {});
     } catch {

@@ -334,7 +334,7 @@ function ApplyingSection({
   toast: (m: string) => void
 }) {
   const [uploading, setUploading] = useState(false)
-  const yesNo = (k: 'work_authorized' | 'needs_sponsorship', legend: string) => (
+  const yesNo = (k: 'work_authorized' | 'needs_sponsorship' | 'us_citizen', legend: string) => (
     <fieldset className="field radios inline">
       <legend>{legend}</legend>
       {(['yes', 'no'] as const).map((v) => (
@@ -381,6 +381,7 @@ function ApplyingSection({
       </label>
       {yesNo('work_authorized', 'Authorized to work in the US?')}
       {yesNo('needs_sponsorship', 'Need visa sponsorship?')}
+      {yesNo('us_citizen', 'U.S. citizen?')}
       <FormAnswers p={p} update={update} />
       <div className="field">
         <span className="field-label">Resume</span>

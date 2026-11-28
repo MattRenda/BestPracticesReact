@@ -131,7 +131,17 @@ export function autoAnswer({ question, options = [], short = true, profile: p, d
   if (/authori[sz]|eligible to work|legally (able|permitted)|right to work/.test(q)) return p.work_authorized ? yes(p.work_authorized === 'yes') : '';
   if (/sponsor|visa/.test(q)) return p.needs_sponsorship ? yes(p.needs_sponsorship === 'yes') : '';
   if (/citizen|green card|permanent resident|immigration/.test(q)) {
-    // Say only what they've told HireMe: authorized, and whether they need sponsorship.
+    // Citizenship straight from the profile when the developer has said; never inferred.
+    if (p.us_citizen === 'yes' || p.us_citizen === 'no') {
+      const citizen = p.us_citizen === 'yes';
+      const direct = YES_NO_START.test(q) && /\bcitizen\b/.test(q); // "Are you a U.S. citizen?"
+      let a = '';
+      if (!options.length) a = citizen ? (direct ? 'Yes' : 'U.S. citizen') : direct ? 'No' : '';
+      else if (citizen) a = options.find((o) => /citizen/i.test(o) && !/\b(non|not)\b/i.test(o)) || (direct ? yes(true) : '');
+      else if (direct) a = yes(false);
+      if (a) return a;
+    }
+    // Otherwise say only what they've told HireMe: authorized, and whether they need sponsorship.
     if (p.work_authorized !== 'yes' || p.needs_sponsorship !== 'no') return '';
     if (!options.length) return "Authorized to work in the US; I don't need sponsorship";
     return options.find((o) => /authori[sz]ed.*(without|no|not).*sponsor|do(es)? not (require|need) sponsorship|citizen or (permanent|green)|(permanent|green card).{0,20}or.{0,20}citizen/i.test(o)) || '';

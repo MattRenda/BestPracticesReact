@@ -66,3 +66,17 @@ test('where did you find us / who referred you: the truth (HireMe or the HN thre
   assert.equal(q('How did you hear about this job?', {}, ['LinkedIn', 'Job board', 'Friend']), 'Job board');
   assert.equal(q('Source of application', { source: 'hn' }, ['LinkedIn', 'Hacker News', 'Other']), 'Hacker News');
 });
+
+test('citizenship: answered from the profile once the developer says, never guessed; location reads "currently"', () => {
+  const as = (us_citizen) => (question, options = []) => autoAnswer({ question, options, short: true, profile: { ...profile, us_citizen }, defaults: formDefaults(profile), job });
+  const citizen = as('yes');
+  assert.equal(citizen('Are you a U.S. Citizen? (Required for ITAR)', YN), 'Yes');
+  assert.equal(citizen('Are you currently a US Citizen?'), 'Yes');
+  assert.equal(citizen('What is your citizenship status?', ['U.S. Citizen', 'Green Card Holder', 'Visa holder']), 'U.S. Citizen');
+  assert.equal(citizen('What is your citizenship status?', ['Non-U.S. citizen', 'U.S. citizen']), 'U.S. citizen');
+  const not = as('no');
+  assert.equal(not('Are you a U.S. Citizen? (Required for ITAR)', YN), 'No');
+  assert.equal(not('What is your US citizenship status?'), "Authorized to work in the US; I don't need sponsorship", 'falls back to what they said');
+  assert.equal(as('')('Are you currently a US Citizen?', YN), '', 'not said: comes back to the developer');
+  assert.equal(ask('Where are you currently located?'), 'Sacramento, CA');
+});

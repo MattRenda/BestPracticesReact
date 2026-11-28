@@ -35,6 +35,7 @@ export interface DevProfile {
   phone?: string
   work_authorized?: '' | 'yes' | 'no'
   needs_sponsorship?: '' | 'yes' | 'no'
+  us_citizen?: '' | 'yes' | 'no'
   has_resume?: boolean
   resume_name?: string | null
   saved_answers?: { question: string; answer: string }[]

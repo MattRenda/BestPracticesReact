@@ -313,4 +313,20 @@ test('Ashby forms: Yes/No buttons and choice questions titled by a label are ans
   assert.equal(s.onsite, 'yes', 'open to the office by default');
   assert.equal(s.sponsor, 'no', 'from the profile');
   assert.equal(s.start, 'Within 2 weeks', 'the start question is read as itself, not as its first option');
+  assert.equal(s.location, 'Sacramento, California, United States', 'picked from suggestions that load after typing');
+});
+
+test('saying you’re a U.S. citizen on your profile sends the applications that were waiting on it', async () => {
+  const dev = client();
+  await dev.signIn('citizen@example.com');
+  const P = { ...PROFILE, name: 'Cit Izen', phone: '916-555-0104', work_authorized: 'yes', needs_sponsorship: 'no' };
+  await dev.req('PUT', '/profile', P);
+  const uid = db.prepare("SELECT id FROM users WHERE email = 'citizen@example.com'").get().id;
+  db.prepare("INSERT INTO applications (dev_id, role_id, state, missing) VALUES (?, ?, 'needs_you', ?)").run(uid, roleId('?office=1'), JSON.stringify(['Are you a U.S. Citizen? (Required for ITAR)', 'Where are you currently located?']));
+  const state = () => db.prepare('SELECT state FROM applications WHERE dev_id = ? AND role_id = ?').get(uid, roleId('?office=1')).state;
+  await dev.req('PUT', '/profile', P);
+  assert.equal(state(), 'needs_you', 'citizenship not said yet: still waiting');
+  const saved = (await dev.req('PUT', '/profile', { ...P, us_citizen: 'yes' })).body;
+  assert.equal(saved.us_citizen, 'yes');
+  assert.equal(state(), 'queued');
 });

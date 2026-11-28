@@ -49,6 +49,13 @@
         <div class="ashby-application-form-input-radio-group-option"><span><input type="radio" id="start-3" name="start" value="More than 1 month" /></span><label for="start-3">More than 1 month</label></div>
       </fieldset>
 
+      <!-- Ashby's Location question: suggestions arrive from the network a moment after typing, state spelled out. -->
+      <div class="_fieldEntry_1e3gg_28 ashby-application-form-field-entry">
+        <label class="_heading_f7cvd_52 _required_f7cvd_91 ashby-application-form-question-title" for="loc">Where are you currently located?</label>
+        <input type="text" id="loc" role="combobox" aria-autocomplete="list" class="ashby-application-form-input" placeholder="Start typing..." autocomplete="off" />
+        <div id="loc-list" role="listbox"></div>
+      </div>
+
       <div id="errors" role="alert"></div>
       <button class="ashby-application-form-submit-button">Submit Application</button>
     </form>
@@ -61,6 +68,25 @@
           for (const o of box.querySelectorAll('button')) o.setAttribute('aria-pressed', String(o === b));
         });
       }
+      const PLACES = ['Sacramento, California, United States', 'Carmichael, California, United States', 'Rocklin, California, United States'];
+      let chosenPlace = '';
+      let pending;
+      const loc = document.getElementById('loc');
+      loc.addEventListener('input', () => {
+        chosenPlace = '';
+        clearTimeout(pending);
+        document.getElementById('loc-list').innerHTML = '';
+        const typed = loc.value.trim().toLowerCase();
+        pending = setTimeout(() => {
+          for (const p of PLACES.filter((p) => typed && p.toLowerCase().includes(typed))) {
+            const o = document.createElement('div');
+            o.setAttribute('role', 'option');
+            o.textContent = p;
+            o.addEventListener('click', () => ((chosenPlace = p), (loc.value = p), (document.getElementById('loc-list').innerHTML = '')));
+            document.getElementById('loc-list').append(o);
+          }
+        }, 1200);
+      });
       document.getElementById('form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const yn = (name) => document.querySelector(`input[name="${name}"]`).closest('.ashby-application-form-input-yesno').querySelector('[aria-pressed="true"]')?.dataset.option || '';
@@ -70,8 +96,9 @@
           onsite: yn('onsite'),
           sponsor: yn('sponsor'),
           start: document.querySelector('input[name="start"]:checked')?.value || '',
+          location: chosenPlace,
         };
-        const missing = [['onsite', 'Are you able to work from our San Francisco office 3 days per week?'], ['sponsor', 'Will you now or in the future require visa sponsorship?'], ['start', 'When can you start a new role?']].filter(([k]) => !body[k]);
+        const missing = [['onsite', 'Are you able to work from our San Francisco office 3 days per week?'], ['sponsor', 'Will you now or in the future require visa sponsorship?'], ['start', 'When can you start a new role?'], ['location', 'Where are you currently located?']].filter(([k]) => !body[k]);
         if (missing.length) {
           document.getElementById('errors').textContent = 'Your form needs corrections ' + missing.map(([, q]) => `Missing entry for required field: ${q}`).join(' ');
           return;

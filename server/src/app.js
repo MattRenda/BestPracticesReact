@@ -12,6 +12,7 @@ import { parseResume } from './resume-parse.js';
 import { hiringRoutes } from './hiring.js';
 import { createSecrets } from './secrets.js';
 import { createAtsApi } from './apply/ats-api.js';
+import { autoAnswer } from './apply/answers.js';
 import { languageOf } from './lang.js';
 import { createFindMe } from './findme.js';
 
@@ -257,6 +258,7 @@ export function createApp(
       phone: str(b.phone, 40),
       work_authorized: oneOf(b.work_authorized, ['yes', 'no'], ''),
       needs_sponsorship: oneOf(b.needs_sponsorship, ['yes', 'no'], ''),
+      us_citizen: oneOf(b.us_citizen, ['yes', 'no'], ''),
       auto_apply: 1,
       form_salary: str(b.form_salary, 80),
       form_notice: str(b.form_notice, 60),
@@ -272,18 +274,19 @@ export function createApp(
     };
     db.prepare(
       `INSERT INTO dev_profiles (user_id, name, headline, location, work_pref, years, skills, bio, experience, links, salary_min, visible,
-         phone, work_authorized, needs_sponsorship, auto_apply, saved_answers, form_salary, form_notice, form_relocate, form_onsite, review_first)
+         phone, work_authorized, needs_sponsorship, us_citizen, auto_apply, saved_answers, form_salary, form_notice, form_relocate, form_onsite, review_first)
        VALUES (@user_id, @name, @headline, @location, @work_pref, @years, @skills, @bio, @experience, @links, @salary_min, @visible,
-         @phone, @work_authorized, @needs_sponsorship, @auto_apply, @saved_answers, @form_salary, @form_notice, @form_relocate, @form_onsite, @review_first)
+         @phone, @work_authorized, @needs_sponsorship, @us_citizen, @auto_apply, @saved_answers, @form_salary, @form_notice, @form_relocate, @form_onsite, @review_first)
        ON CONFLICT (user_id) DO UPDATE SET name=@name, headline=@headline, location=@location, work_pref=@work_pref, years=@years,
          skills=@skills, bio=@bio, experience=@experience, links=@links, salary_min=@salary_min, visible=@visible,
-         phone=@phone, work_authorized=@work_authorized, needs_sponsorship=@needs_sponsorship, auto_apply=@auto_apply,
+         phone=@phone, work_authorized=@work_authorized, needs_sponsorship=@needs_sponsorship, us_citizen=@us_citizen, auto_apply=@auto_apply,
          saved_answers=@saved_answers, form_salary=@form_salary, form_notice=@form_notice, form_relocate=@form_relocate,
          form_onsite=@form_onsite, review_first=@review_first, updated_at=datetime('now')`,
     ).run({ user_id: req.user.id, ...p });
     const saved = getProfile(req.user.id);
     // Right swipes that were waiting on missing details go out now that they're filled in.
     const sent = req.user.isGuest ? [] : sendLiked(req.user.id, unsentLiked(req.user.id));
+    if (!req.user.isGuest) requeueAnswered(req.user.id); // e.g. citizenship now set: waiting forms can go
     res.json({ ...saved, complete: profileComplete(saved), applyMissing: applyReadiness(applier.profileFor(req.user.id)), sent });
   });
 
@@ -544,14 +547,27 @@ export function createApp(
     db.prepare('UPDATE dev_profiles SET saved_answers = ?, links = ?, phone = ? WHERE user_id = ?').run(JSON.stringify([...given, ...saved].slice(0, 100)), JSON.stringify(links), phone, userId);
   }
 
-  /** Applications waiting on questions that now all have saved answers go back in the queue. */
+  /**
+   * Applications waiting on questions that can now all be answered go back in the queue: a saved answer, or
+   * the profile (citizenship or location filled in since, say).
+   */
   function requeueAnswered(userId) {
     const saved = new Set(parse(db.prepare('SELECT saved_answers FROM dev_profiles WHERE user_id = ?').get(userId)?.saved_answers, []).map((a) => normQ(a.question)));
+    const profile = applier.profileFor(userId);
+    const fromProfile = (q) => {
+      try {
+        // A yes/no question only counts when the profile can actually pick Yes or No.
+        const options = /^(are|do|does|did|have|has|can|will|would|is)\b/i.test(q.trim()) ? ['Yes', 'No'] : [];
+        return !!profile && !!autoAnswer({ question: q, options, short: true, profile, defaults: formDefaults(profile), job: {} });
+      } catch {
+        return false;
+      }
+    };
     const waiting = db.prepare("SELECT * FROM applications WHERE dev_id = ? AND state = 'needs_you'").all(userId);
     let n = 0;
     for (const a of waiting) {
       const missing = parse(a.missing, []);
-      if (missing.length && missing.every((q) => saved.has(normQ(q)))) {
+      if (missing.length && missing.every((q) => saved.has(normQ(q)) || fromProfile(q))) {
         applier.enqueue(userId, a.role_id);
         n++;
       }

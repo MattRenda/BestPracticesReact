@@ -205,6 +205,7 @@ export function openDb(file = DB_PATH) {
     ['phone', "TEXT NOT NULL DEFAULT ''"],
     ['work_authorized', "TEXT NOT NULL DEFAULT ''"], // yes | no | ''
     ['needs_sponsorship', "TEXT NOT NULL DEFAULT ''"],
+    ['us_citizen', "TEXT NOT NULL DEFAULT ''"], // yes | no | '' (not said: citizenship questions come back to the developer)
     ['resume_file', 'TEXT'], // stored under <data>/resumes
     ['resume_name', 'TEXT'],
     ['auto_apply', 'INTEGER NOT NULL DEFAULT 0'], // no longer used: swiping right is the consent
