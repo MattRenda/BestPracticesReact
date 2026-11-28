@@ -23,6 +23,7 @@ before(async () => {
   const s = express();
   s.use(express.json());
   s.get('/job', (_req, res) => res.sendFile(path.join(here, 'fixtures/apply.html')));
+  s.get('/ashby', (_req, res) => res.sendFile(path.join(here, 'fixtures/ashby.html')));
   // A stand-in for a real check: tapping it tells the page it passed (the page then removes it)
   s.get('/recaptcha/api2/anchor', (_req, res) =>
     res.send('<body style="margin:0"><div id="recaptcha-anchor" aria-checked="false" style="height:80px;cursor:pointer" onclick="this.setAttribute(\'aria-checked\', \'true\'); this.textContent = \'✓\'; parent.postMessage(\'hireme-test-solved\', \'*\')">I am not a robot</div></body>'),
@@ -51,6 +52,7 @@ before(async () => {
   const sid = db.prepare("INSERT INTO startups (name, website, domain, headcount, source, status) VALUES ('Acme', 'https://acme.example', 'acme.example', 8, 'yc', 'listed')").run().lastInsertRowid;
   for (const q of ['', '?captcha=1', '?extra=1', '?extra=1&b=1', '?invisible=1', '?office=1', '?captcha=2', '?wipe=1'])
     db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', ?, 'Senior React Engineer', 'React and Node at Acme.', ?, 'React')").run(sid, `ashby:${q || 'main'}`, `${siteBase}/job${q}`);
+  db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', 'ashby:form', 'Senior Engineer', 'React and Node at Acme.', ?, 'React')").run(sid, `${siteBase}/ashby`);
 
   try {
     await applier.testRun(`${siteBase}/thanks`, { company: 'x', title: 'y' });
@@ -295,4 +297,20 @@ test('review before sending: HireMe fills the form, then waits for the developer
   a = (await dev.req('GET', '/applications')).body[0];
   assert.equal(a.state, 'submitted', `${a.state}: ${a.error}`);
   assert.equal(submissions.at(-1).why, 'I love what Acme builds.');
+});
+
+test('Ashby forms: Yes/No buttons and choice questions titled by a label are answered, so required ones aren’t left empty', async (t) => {
+  if (!browserOk) return t.skip('no browser available');
+  const dev = client();
+  await dev.signIn('ashby@example.com');
+  await dev.req('PUT', '/profile', { ...PROFILE, name: 'Ash By', phone: '916-555-0103', work_authorized: 'yes', needs_sponsorship: 'no' });
+  await dev.req('POST', `/deck/${roleId('form')}`, { liked: true });
+  await applier.tick();
+  const a = (await dev.req('GET', '/applications')).body.find((x) => x.role_id === roleId('form'));
+  assert.equal(a.state, 'submitted', `${a.state}: ${a.error} ${JSON.stringify(a.missing)}`);
+  const s = submissions.at(-1);
+  assert.equal(s.email, 'ashby@example.com');
+  assert.equal(s.onsite, 'yes', 'open to the office by default');
+  assert.equal(s.sponsor, 'no', 'from the profile');
+  assert.equal(s.start, 'Within 2 weeks', 'the start question is read as itself, not as its first option');
 });

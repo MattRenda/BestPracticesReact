@@ -1,0 +1,84 @@
+<!doctype html>
+<!-- Modeled on a live Ashby application page (jobs.ashbyhq.com, Nov 2026): Yes/No questions are two buttons
+     plus a hidden checkbox, choice questions are a <fieldset> titled by a <label> (not a <legend>), and
+     "required" is only a class on the question title (the asterisk is drawn by CSS). -->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Senior Engineer @ Acme</title>
+    <style>
+      ._required_f7cvd_91::after { content: '*'; }
+      .ashby-application-form-input-yesno input[type='checkbox'] { position: absolute; opacity: 0; width: 1px; height: 1px; }
+      [aria-pressed='true'] { background: #333; color: #fff; }
+    </style>
+  </head>
+  <body>
+    <form id="form">
+      <div class="_fieldEntry_1e3gg_28 ashby-application-form-field-entry">
+        <label class="_heading_f7cvd_52 _required_f7cvd_91 ashby-application-form-question-title" for="_systemfield_name">Name</label>
+        <input type="text" id="_systemfield_name" name="_systemfield_name" required placeholder="Type here..." />
+      </div>
+      <div class="_fieldEntry_1e3gg_28 ashby-application-form-field-entry">
+        <label class="_heading_f7cvd_52 _required_f7cvd_91 ashby-application-form-question-title" for="_systemfield_email">Email</label>
+        <input type="email" id="_systemfield_email" name="_systemfield_email" required placeholder="hello@example.com..." />
+      </div>
+
+      <div class="_fieldEntry_1e3gg_28 ashby-application-form-field-entry" data-field-path="onsite">
+        <label class="_heading_f7cvd_52 _required_f7cvd_91 _label_1e3gg_42 ashby-application-form-question-title" for="onsite">Are you able to work from our San Francisco office 3 days per week?</label>
+        <div class="_container_1svni_28 _yesno_1e3gg_148 ashby-application-form-input-yesno">
+          <button class="_option_1svni_32 ashby-application-form-input-yesno-option" aria-pressed="false" data-option="yes">Yes</button>
+          <button class="_option_1svni_32 ashby-application-form-input-yesno-option" aria-pressed="false" data-option="no">No</button>
+          <input type="checkbox" class="_input_1svni_78" tabindex="-1" name="onsite" />
+        </div>
+      </div>
+
+      <div class="_fieldEntry_1e3gg_28 ashby-application-form-field-entry" data-field-path="sponsor">
+        <label class="_heading_f7cvd_52 _required_f7cvd_91 _label_1e3gg_42 ashby-application-form-question-title" for="sponsor">Will you now or in the future require visa sponsorship?</label>
+        <div class="_container_1svni_28 _yesno_1e3gg_148 ashby-application-form-input-yesno">
+          <button class="_option_1svni_32 ashby-application-form-input-yesno-option" aria-pressed="false" data-option="yes">Yes</button>
+          <button class="_option_1svni_32 ashby-application-form-input-yesno-option" aria-pressed="false" data-option="no">No</button>
+          <input type="checkbox" class="_input_1svni_78" tabindex="-1" name="sponsor" />
+        </div>
+      </div>
+
+      <fieldset class="_container_1258i_28 _fieldEntry_1e3gg_28 ashby-application-form-input-radio-group">
+        <label class="_heading_f7cvd_52 _required_f7cvd_91 _label_1e3gg_42 ashby-application-form-question-title" for="start">When can you start a new role?</label>
+        <div class="ashby-application-form-input-radio-group-option"><span><input type="radio" id="start-0" name="start" value="Immediately" /></span><label for="start-0">Immediately</label></div>
+        <div class="ashby-application-form-input-radio-group-option"><span><input type="radio" id="start-1" name="start" value="Within 2 weeks" /></span><label for="start-1">Within 2 weeks</label></div>
+        <div class="ashby-application-form-input-radio-group-option"><span><input type="radio" id="start-2" name="start" value="Within 1 month" /></span><label for="start-2">Within 1 month</label></div>
+        <div class="ashby-application-form-input-radio-group-option"><span><input type="radio" id="start-3" name="start" value="More than 1 month" /></span><label for="start-3">More than 1 month</label></div>
+      </fieldset>
+
+      <div id="errors" role="alert"></div>
+      <button class="ashby-application-form-submit-button">Submit Application</button>
+    </form>
+    <script>
+      // Like Ashby's React handlers: a Yes/No click records the choice and never submits the form.
+      for (const b of document.querySelectorAll('.ashby-application-form-input-yesno button')) {
+        b.addEventListener('click', (e) => {
+          e.preventDefault();
+          const box = b.closest('.ashby-application-form-input-yesno');
+          for (const o of box.querySelectorAll('button')) o.setAttribute('aria-pressed', String(o === b));
+        });
+      }
+      document.getElementById('form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const yn = (name) => document.querySelector(`input[name="${name}"]`).closest('.ashby-application-form-input-yesno').querySelector('[aria-pressed="true"]')?.dataset.option || '';
+        const body = {
+          name: document.getElementById('_systemfield_name').value,
+          email: document.getElementById('_systemfield_email').value,
+          onsite: yn('onsite'),
+          sponsor: yn('sponsor'),
+          start: document.querySelector('input[name="start"]:checked')?.value || '',
+        };
+        const missing = [['onsite', 'Are you able to work from our San Francisco office 3 days per week?'], ['sponsor', 'Will you now or in the future require visa sponsorship?'], ['start', 'When can you start a new role?']].filter(([k]) => !body[k]);
+        if (missing.length) {
+          document.getElementById('errors').textContent = 'Your form needs corrections ' + missing.map(([, q]) => `Missing entry for required field: ${q}`).join(' ');
+          return;
+        }
+        await fetch('/submit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+        location.href = '/thanks';
+      });
+    </script>
+  </body>
+</html>

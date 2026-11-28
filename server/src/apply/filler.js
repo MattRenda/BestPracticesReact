@@ -27,11 +27,25 @@
     return '';
   }
 
+  /** The field's own block on forms that group a question title with its input (Ashby). */
+  const entryOf = (el) => el.closest('.ashby-application-form-field-entry, [class*="fieldEntry"], fieldset');
+  /** The question title of that block: a label that isn't one of the options' own labels. */
+  function titleOf(el) {
+    const entry = entryOf(el);
+    if (!entry) return null;
+    const t = entry.querySelector('.ashby-application-form-question-title');
+    if (t) return t;
+    return [...entry.querySelectorAll(':scope > label, :scope > div > label')].find((l) => !l.control || !entry.contains(l.control) || l.control === el) || null;
+  }
+
   function questionFor(el) {
     if (el.type === 'radio' || el.type === 'checkbox') {
       const group = el.closest('fieldset, [role="radiogroup"], [role="group"]');
       const legend = group?.querySelector('legend');
       if (legend) return textOf(legend);
+      // Ashby: the group's title is a <label> beside the options, not a <legend>.
+      const title = titleOf(el);
+      if (title && textOf(title) && !title.contains(el) && title.control !== el) return textOf(title);
       if (group?.getAttribute('aria-labelledby')) return idsText(group.getAttribute('aria-labelledby'));
       if (group?.getAttribute('aria-label')) return clean(group.getAttribute('aria-label'));
       if (el.type === 'checkbox' && el.labels?.length) return textOf(el.labels[0]);
@@ -158,7 +172,22 @@
     el instanceof HTMLInputElement && (el.getAttribute('role') === 'combobox' || el.getAttribute('aria-autocomplete') === 'list' || /select__input/.test(el.className));
 
   const isRequired = (el) =>
-    el.required || el.getAttribute('aria-required') === 'true' || /\*\s*$/.test(textOf(el.labels?.[0])) || /\*/.test(el.closest('label, .field, [class*="question"]')?.querySelector('label')?.textContent || '');
+    el.required ||
+    el.getAttribute('aria-required') === 'true' ||
+    /\*\s*$/.test(textOf(el.labels?.[0])) ||
+    /\*/.test(el.closest('label, .field, [class*="question"]')?.querySelector('label')?.textContent || '') ||
+    // Ashby marks required questions with a class on the title (the asterisk is drawn by CSS).
+    /(^|[\s_-])required/i.test(String(titleOf(el)?.className || ''));
+
+  /** Ashby's Yes/No questions: two buttons and a hidden checkbox. Clicks the answer; true if it did. */
+  function answerYesNo(el, want) {
+    const box = el.closest('[class*="yesno"]');
+    const w = String(want || '').trim().match(/^(yes|no)\b/i)?.[1]?.toLowerCase();
+    const btn = w && (box.querySelector(`button[data-option="${w}"]`) || [...box.querySelectorAll('button')].find((b) => textOf(b).toLowerCase() === w));
+    if (!btn) return false;
+    btn.click();
+    return true;
+  }
 
   let seq = 0;
 
@@ -203,6 +232,16 @@
         const choice = want && pickOption(opts, want);
         if (choice) fill(choice.el, true);
         else if (group.some(isRequired)) out.missing.push(question);
+        continue;
+      }
+
+      if (el.type === 'checkbox' && el.closest('[class*="yesno"]')?.querySelector('button')) {
+        const box = el.closest('[class*="yesno"]');
+        if (box.querySelector('button[aria-pressed="true"]')) continue;
+        let want = ruleFor(q, el)?.value(profile);
+        if (!/^(yes|no)\b/i.test(String(want || ''))) want = (await send('answer', { question, short: true, options: ['Yes', 'No'] }))?.data?.answer;
+        if (answerYesNo(el, want)) out.filled++;
+        else if (isRequired(el)) out.missing.push(question);
         continue;
       }
 
