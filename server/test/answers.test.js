@@ -81,10 +81,10 @@ test('citizenship: answered from the profile once the developer says, never gues
   assert.equal(ask('Where are you currently located?'), 'Sacramento, CA');
 });
 
-test('fallbacks: unknown questions come back to the developer; grades, rank and other people’s details are never filled in', () => {
-  assert.equal(ask('What was (or currently is) your PPA?'), '');
-  assert.equal(ask('What is your GPA?'), '');
-  assert.equal(ask('Where do you rank within your cohort?'), '');
+test('fallbacks: unknown questions come back to the developer; grades are never made up; other people’s details are never filled in', () => {
+  assert.equal(ask('What was (or currently is) your PPA?'), 'Happy to share my transcript on request.', 'never a made-up grade');
+  assert.equal(ask('What is your GPA?'), 'Happy to share my transcript on request.');
+  assert.equal(ask('What did you study at university, and what were your grades?'), 'BS Computer Science, California State University, Sacramento. Happy to share my transcript on request.');
   assert.equal(ask("What's your referrer's email?"), '');
   assert.equal(ask('Reference name and phone number'), '');
   assert.equal(ask('What is your favorite data structure?'), '', 'not an introduction in disguise');

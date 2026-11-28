@@ -14,7 +14,7 @@ import { createSecrets } from './secrets.js';
 import { createAtsApi } from './apply/ats-api.js';
 import { autoAnswer } from './apply/answers.js';
 import { languageOf } from './lang.js';
-import { regionLimit, livesInRegion } from './regions.js';
+import { regionLimit, livesInRegion, regionName } from './regions.js';
 import { createFindMe } from './findme.js';
 
 const WEB_DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/dist');
@@ -576,6 +576,30 @@ export function createApp(
       }
     }
     return n;
+  }
+
+  /**
+   * On start, applications waiting on the developer get another look under the current rules: ones for a role
+   * limited to another region are dropped, and ones whose questions can now all be answered go back in the queue.
+   */
+  function sweepWaiting() {
+    const waiting = db
+      .prepare(
+        `SELECT a.id, r.title, r.location, r.description, p.location AS dev_location FROM applications a
+         JOIN roles r ON r.id = a.role_id LEFT JOIN dev_profiles p ON p.user_id = a.dev_id WHERE a.state IN ('needs_you', 'queued')`,
+      )
+      .all();
+    const cancel = db.prepare("UPDATE applications SET state = 'canceled', error = ?, updated_at = datetime('now') WHERE id = ?");
+    for (const a of waiting) {
+      const limit = regionLimit(a);
+      if (limit && !livesInRegion(a.dev_location, limit)) cancel.run(`This role is only for people based in ${regionName(limit)}, so HireMe skipped it`, a.id);
+    }
+    for (const { dev_id } of db.prepare("SELECT DISTINCT dev_id FROM applications WHERE state = 'needs_you'").all()) requeueAnswered(dev_id);
+  }
+  try {
+    sweepWaiting();
+  } catch (e) {
+    log.warn?.(`sweep of waiting applications failed: ${e.message}`);
   }
 
   /** The developer answers the questions HireMe couldn't, then it tries again. Answers are saved for next time. */

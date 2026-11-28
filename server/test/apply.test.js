@@ -335,26 +335,19 @@ test('saying you’re a U.S. citizen on your profile sends the applications that
   assert.equal(state(), 'queued');
 });
 
-test('grades come back to the developer instead of a filler sentence; a referrer’s email is never their own', async (t) => {
+test('grades are answered without a made-up number; a referrer’s email is never their own', async (t) => {
   if (!browserOk) return t.skip('no browser available');
   const dev = client();
   await dev.signIn('grades@example.com');
   await dev.req('PUT', '/profile', { ...PROFILE, name: 'Gra Des', phone: '916-555-0105', work_authorized: 'yes', needs_sponsorship: 'no', bio: "I'm a software engineer with 10 years of experience." });
-  const before = submissions.length;
   await dev.req('POST', `/deck/${roleId('ppa')}`, { liked: true });
-  const mine = () => db.prepare("SELECT state FROM applications a JOIN users u ON u.id = a.dev_id WHERE u.email = 'grades@example.com'").get()?.state;
-  for (let i = 0; i < 5 && ['queued', 'running'].includes(mine()); i++) await applier.tick(); // other tests may have left some queued
-  let a = (await dev.req('GET', '/applications')).body.find((x) => x.role_id === roleId('ppa'));
-  assert.equal(a.state, 'needs_you', `${a.state}: ${a.error}`);
-  assert.deepEqual(a.missing, ['What was (or currently is) your PPA?']);
-  assert.ok(!submissions.slice(before).some((x) => typeof x.ppa === 'string'), 'nothing sent with a made-up grade');
-
-  await dev.req('POST', `/applications/${a.id}/answers`, { answers: [{ question: a.missing[0], answer: '6.1' }] });
-  for (let i = 0; i < 5 && ['queued', 'running'].includes(mine()); i++) await applier.tick();
-  a = (await dev.req('GET', '/applications')).body.find((x) => x.role_id === roleId('ppa'));
-  assert.equal(a.state, 'submitted', `${a.state}: ${a.error}`);
-  assert.equal(submissions.at(-1).ppa, '6.1');
-  assert.equal(submissions.at(-1).referrerEmail, '', 'their own email never goes in a referrer box');
+  const mine = () => db.prepare("SELECT a.* FROM applications a JOIN users u ON u.id = a.dev_id WHERE u.email = 'grades@example.com'").get();
+  for (let i = 0; i < 6 && ['queued', 'running'].includes(mine()?.state); i++) await applier.tick(); // other tests may have left some queued
+  const a = mine();
+  assert.equal(a.state, 'submitted', `${a.state}: ${a.error} ${a.missing}`);
+  const sent = submissions.findLast((x) => typeof x.ppa === 'string');
+  assert.equal(sent.ppa, 'Happy to share my transcript on request.');
+  assert.equal(sent.referrerEmail, '', 'their own email never goes in a referrer box');
 });
 
 test('roles for another region stay out of the deck, and a form limited to another region is skipped quietly', async (t) => {
@@ -380,4 +373,23 @@ test('roles for another region stay out of the deck, and a form limited to anoth
   assert.equal(tf.state, 'needs_you', `${tf.state}: ${tf.error}`);
   assert.match(tf.error, /separate form .*typeform\.com/);
   assert.deepEqual(JSON.parse(tf.missing), ['https://form.typeform.com/to/WxLuvoDv']);
+});
+
+test('on restart, waiting applications are re-checked: other-region roles dropped, newly answerable ones re-sent', async () => {
+  const dev = client();
+  await dev.signIn('sweep@example.com');
+  await dev.req('PUT', '/profile', { ...PROFILE, location: 'Rocklin, CA', name: 'Sw Eep', phone: '916-555-0107', work_authorized: 'yes', needs_sponsorship: 'no' });
+  const uid = db.prepare("SELECT id FROM users WHERE email = 'sweep@example.com'").get().id;
+  const add = (q, missing) => db.prepare("INSERT INTO applications (dev_id, role_id, state, missing) VALUES (?, ?, 'needs_you', ?)").run(uid, roleId(q), JSON.stringify(missing));
+  add('latam', ['https://form.typeform.com/to/WxLuvoDv']);
+  add('?wipe=1', ['What did you study / are you studying at university, and what were / are your grades?', 'What were your high school grades?']);
+  add('?invisible=1', ['Have you ever been convicted of a felony?']);
+  const again = createApp(db, { mailer: { configured: false, send: async () => {} }, log: { info() {}, warn() {}, error() {} }, dataDir: mkdtempSync(path.join(tmpdir(), 'hireme-')), applierOptions: { env, autoStart: false, gapMs: 0 } });
+  await again.locals.applier.stop();
+  const state = (q) => db.prepare('SELECT state, error FROM applications WHERE dev_id = ? AND role_id = ?').get(uid, roleId(q));
+  assert.equal(state('latam').state, 'canceled');
+  assert.match(state('latam').error, /Latin America/);
+  assert.equal(state('?wipe=1').state, 'queued', 'grade questions are answered now');
+  assert.equal(state('?invisible=1').state, 'needs_you', 'still only theirs to answer');
+  db.prepare("UPDATE applications SET state = 'canceled' WHERE dev_id = ?").run(uid); // don't leave work for later tests
 });

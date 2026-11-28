@@ -75,6 +75,12 @@ function firstName(p) {
 }
 
 /** A few grounded sentences about the developer, tuned to the job when the skills overlap. */
+/** The education line from the resume ("BS Computer Science, California State University, Sacramento"), or ''. */
+function educationLine(p) {
+  const line = String(p.experience || '').split('\n').find((l) => /\b(b\.?s\.?|b\.?a\.?|bachelor|master|degree|university|college)\b/i.test(l));
+  return line ? clean(line.replace(/^[-•*]\s*/, '')) : '';
+}
+
 function aboutMe(p, job) {
   const skills = String(p.skills || '').split(',').map((s) => s.trim()).filter(Boolean);
   const jobText = lc(`${job?.title} ${job?.description}`);
@@ -158,7 +164,13 @@ export function autoAnswer({ question, options = [], short = true, profile: p, d
     return options.find((o) => /authori[sz]ed.*(without|no|not).*sponsor|do(es)? not (require|need) sponsorship|citizen or (permanent|green)|(permanent|green card).{0,20}or.{0,20}citizen/i.test(o)) || '';
   }
   // Grades and class rank: only the developer knows (and the language model must not guess)
-  if (/\b(gpa|ppa|grade point|grades?|grading|class rank|rank (with)?in|cohort|percentile)\b/.test(q)) return '';
+  // Grades and class rank: never a made-up number. What they studied (from the resume) and an offer to share.
+  if (/\b(gpa|ppa|grade point|grades?|grading|class rank|rank (with)?in|cohort|percentile)\b/.test(q)) {
+    if (options.length) return options.find((o) => DECLINE_OPT.test(o) || /not applicable|n\/a|prefer not/i.test(o)) || '';
+    const school = educationLine(p);
+    const studied = /stud(y|ied|ying)|major|degree|university|college/.test(q) && school ? `${school}. ` : '';
+    return `${studied}Happy to share my transcript on request.`;
+  }
   // Someone else's details (a referrer, a reference, a manager): never the developer's own
   if (/referr?er'?s?\b.{0,20}(name|e-?mail|phone|contact)|(name|e-?mail|phone|contact).{0,25}\b(referr?er|reference|manager|supervisor)|\breference'?s\b/.test(q)) return '';
   if (/criminal|convict|felony|misdemeanor/.test(q)) return options.length ? options.find((o) => DECLINE_OPT.test(o)) || '' : '';
@@ -168,8 +180,7 @@ export function autoAnswer({ question, options = [], short = true, profile: p, d
     const has = /\b(b\.?s\.?|b\.?a\.?|bachelor|m\.?s\.?|master|ph\.?d|degree)\b/.test(text);
     if (/gpa/.test(q)) return '';
     if (YES_NO_START.test(q) || options.length) return yes(has);
-    const line = String(p.experience || '').split('\n').find((l) => /\b(b\.?s\.?|b\.?a\.?|bachelor|master|degree|university|college)\b/i.test(l));
-    return line ? clean(line.replace(/^[-•*]\s*/, '')) : '';
+    return educationLine(p);
   }
 
   // Agreements and simple facts
