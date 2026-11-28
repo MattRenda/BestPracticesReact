@@ -83,15 +83,55 @@ function factsFor(p) {
 }
 
 async function launchBrowser(env) {
+  // playwright-extra + the stealth plugin when installed; plain Playwright otherwise.
   let chromium;
   try {
-    ({ chromium } = await import('playwright'));
+    ({ chromium } = await import('playwright-extra'));
+    const { default: stealth } = await import('puppeteer-extra-plugin-stealth');
+    chromium.use(stealth());
   } catch {
-    ({ chromium } = await import('playwright-core'));
+    try {
+      ({ chromium } = await import('playwright'));
+    } catch {
+      ({ chromium } = await import('playwright-core'));
+    }
   }
-  const opts = { headless: true, args: ['--disable-dev-shm-usage'] };
+  const opts = {
+    headless: true,
+    args: ['--disable-dev-shm-usage', '--disable-blink-features=AutomationControlled'],
+    ignoreDefaultArgs: ['--enable-automation'],
+  };
   if (env.CHROME_PATH) return chromium.launch({ ...opts, executablePath: env.CHROME_PATH });
   return chromium.launch(opts);
+}
+
+// Runs in every page before its own scripts: smooths over the usual headless-browser tells.
+function stealthInit() {
+  Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+  Object.defineProperty(navigator, 'plugins', {
+    get: () => [
+      { name: 'Chrome PDF Plugin', filename: 'internal-pdf-viewer' },
+      { name: 'Chromium PDF Viewer', filename: 'internal-pdf-viewer' },
+    ],
+  });
+  Object.defineProperty(navigator, 'languages', { get: () => ['en-US', 'en'] });
+  Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 8 });
+  Object.defineProperty(navigator, 'deviceMemory', { get: () => 8 });
+
+  const screenProps = { width: 1920, height: 1080, availWidth: 1920, availHeight: 1040, colorDepth: 24, pixelDepth: 24 };
+  for (const [k, v] of Object.entries(screenProps)) Object.defineProperty(window.screen, k, { get: () => v });
+
+  const spoofGl = (proto) => {
+    if (!proto) return;
+    const getParameter = proto.getParameter;
+    proto.getParameter = function (parameter) {
+      if (parameter === 37445) return 'Google Inc. (NVIDIA)';
+      if (parameter === 37446) return 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Direct3D11 vs_5_0 ps_5_0)';
+      return getParameter.apply(this, arguments);
+    };
+  };
+  spoofGl(window.WebGLRenderingContext?.prototype);
+  spoofGl(window.WebGL2RenderingContext?.prototype);
 }
 
 // Failures from "are you human?" checks. The developer can take these on themselves from Applications.
@@ -395,7 +435,16 @@ export function createApplier(
     const letter = { name: `${fileBase(profile)}_Cover_Letter.pdf`, type: 'application/pdf', buffer: await renderPdf(letterHtml(note)) };
     const fp = { ...fillerProfile(profile), resumeFile: toPayload(resume), coverLetterFile: toPayload(letter) };
 
-    const context = await (await getBrowser()).newContext({ viewport: { width: 1280, height: 900 }, locale: 'en-US' });
+    const br = await getBrowser();
+    // Match the UA to the real Chromium version; a stale hard-coded one is itself a giveaway.
+    const chromeMajor = String(br.version()).split('.')[0];
+    const context = await br.newContext({
+      viewport: { width: 1280, height: 900 },
+      locale: 'en-US',
+      userAgent: `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeMajor}.0.0.0 Safari/537.36`,
+      bypassCSP: true,
+    });
+    await context.addInitScript(stealthInit);
     await context.exposeFunction('__hiremeSend', async (type, payload) => {
       if (type !== 'answer') return { ok: false };
       const saved = savedAnswer(profile, payload.question);
