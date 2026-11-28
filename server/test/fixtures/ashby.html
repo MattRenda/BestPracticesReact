@@ -49,6 +49,18 @@
         <div class="ashby-application-form-input-radio-group-option"><span><input type="radio" id="start-3" name="start" value="More than 1 month" /></span><label for="start-3">More than 1 month</label></div>
       </fieldset>
 
+      <!-- ?ppa=1: a grade question only the developer can answer, and a box for someone else's email. -->
+      <div id="ppa-block">
+        <div class="_fieldEntry_1e3gg_28 ashby-application-form-field-entry">
+          <label class="_heading_f7cvd_52 _required_f7cvd_91 ashby-application-form-question-title" for="ppa">What was (or currently is) your PPA?</label>
+          <input type="text" id="ppa" class="ashby-application-form-input" placeholder="Type here..." />
+        </div>
+        <div class="_fieldEntry_1e3gg_28 ashby-application-form-field-entry">
+          <label class="_heading_f7cvd_52 ashby-application-form-question-title" for="refmail">What's your referrer's email?</label>
+          <input type="email" id="refmail" class="ashby-application-form-input" placeholder="hello@example.com..." />
+        </div>
+      </div>
+
       <!-- Ashby's Location question: suggestions arrive from the network a moment after typing, state spelled out. -->
       <div class="_fieldEntry_1e3gg_28 ashby-application-form-field-entry">
         <label class="_heading_f7cvd_52 _required_f7cvd_91 ashby-application-form-question-title" for="loc">Where are you currently located?</label>
@@ -60,6 +72,7 @@
       <button class="ashby-application-form-submit-button">Submit Application</button>
     </form>
     <script>
+      if (!/[?&]ppa=1/.test(location.search)) document.getElementById('ppa-block').remove();
       // Like Ashby's React handlers: a Yes/No click records the choice and never submits the form.
       for (const b of document.querySelectorAll('.ashby-application-form-input-yesno button')) {
         b.addEventListener('click', (e) => {
@@ -97,8 +110,10 @@
           sponsor: yn('sponsor'),
           start: document.querySelector('input[name="start"]:checked')?.value || '',
           location: chosenPlace,
+          ppa: document.getElementById('ppa')?.value ?? null,
+          referrerEmail: document.getElementById('refmail')?.value ?? null,
         };
-        const missing = [['onsite', 'Are you able to work from our San Francisco office 3 days per week?'], ['sponsor', 'Will you now or in the future require visa sponsorship?'], ['start', 'When can you start a new role?'], ['location', 'Where are you currently located?']].filter(([k]) => !body[k]);
+        const missing = [['onsite', 'Are you able to work from our San Francisco office 3 days per week?'], ['sponsor', 'Will you now or in the future require visa sponsorship?'], ['start', 'When can you start a new role?'], ['location', 'Where are you currently located?'], ['ppa', 'What was (or currently is) your PPA?']].filter(([k]) => body[k] === '' || (k !== 'ppa' && !body[k]));
         if (missing.length) {
           document.getElementById('errors').textContent = 'Your form needs corrections ' + missing.map(([, q]) => `Missing entry for required field: ${q}`).join(' ');
           return;

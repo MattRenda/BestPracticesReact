@@ -97,7 +97,10 @@
     { test: (q) => /veteran/.test(q), value: (p) => p.eeoVeteran || 'decline', eeo: true },
     { test: (q) => /disabilit/.test(q), value: (p) => p.eeoDisability || 'decline', eeo: true },
   ];
+  // Questions about another person (a referrer, a reference, a manager) never get the developer's own details.
+  const SOMEONE_ELSE = /referr?er|referred by|\breference|emergency contact|manager|supervisor|recruiter/;
   const ruleFor = (q, el) => {
+    if (SOMEONE_ELSE.test(q)) return null;
     const r = RULES.find((x) => x.test(q, el));
     return r && { ...r, value: (p) => r.value(p, q) };
   };

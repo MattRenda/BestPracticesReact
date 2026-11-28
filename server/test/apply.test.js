@@ -53,6 +53,7 @@ before(async () => {
   for (const q of ['', '?captcha=1', '?extra=1', '?extra=1&b=1', '?invisible=1', '?office=1', '?captcha=2', '?wipe=1'])
     db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', ?, 'Senior React Engineer', 'React and Node at Acme.', ?, 'React')").run(sid, `ashby:${q || 'main'}`, `${siteBase}/job${q}`);
   db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', 'ashby:form', 'Senior Engineer', 'React and Node at Acme.', ?, 'React')").run(sid, `${siteBase}/ashby`);
+  db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', 'ashby:ppa', 'Senior Engineer', 'React and Node at Acme.', ?, 'React')").run(sid, `${siteBase}/ashby?ppa=1`);
 
   try {
     await applier.testRun(`${siteBase}/thanks`, { company: 'x', title: 'y' });
@@ -329,4 +330,26 @@ test('saying you’re a U.S. citizen on your profile sends the applications that
   const saved = (await dev.req('PUT', '/profile', { ...P, us_citizen: 'yes' })).body;
   assert.equal(saved.us_citizen, 'yes');
   assert.equal(state(), 'queued');
+});
+
+test('grades come back to the developer instead of a filler sentence; a referrer’s email is never their own', async (t) => {
+  if (!browserOk) return t.skip('no browser available');
+  const dev = client();
+  await dev.signIn('grades@example.com');
+  await dev.req('PUT', '/profile', { ...PROFILE, name: 'Gra Des', phone: '916-555-0105', work_authorized: 'yes', needs_sponsorship: 'no', bio: "I'm a software engineer with 10 years of experience." });
+  const before = submissions.length;
+  await dev.req('POST', `/deck/${roleId('ppa')}`, { liked: true });
+  const mine = () => db.prepare("SELECT state FROM applications a JOIN users u ON u.id = a.dev_id WHERE u.email = 'grades@example.com'").get()?.state;
+  for (let i = 0; i < 5 && ['queued', 'running'].includes(mine()); i++) await applier.tick(); // other tests may have left some queued
+  let a = (await dev.req('GET', '/applications')).body.find((x) => x.role_id === roleId('ppa'));
+  assert.equal(a.state, 'needs_you', `${a.state}: ${a.error}`);
+  assert.deepEqual(a.missing, ['What was (or currently is) your PPA?']);
+  assert.ok(!submissions.slice(before).some((x) => typeof x.ppa === 'string'), 'nothing sent with a made-up grade');
+
+  await dev.req('POST', `/applications/${a.id}/answers`, { answers: [{ question: a.missing[0], answer: '6.1' }] });
+  for (let i = 0; i < 5 && ['queued', 'running'].includes(mine()); i++) await applier.tick();
+  a = (await dev.req('GET', '/applications')).body.find((x) => x.role_id === roleId('ppa'));
+  assert.equal(a.state, 'submitted', `${a.state}: ${a.error}`);
+  assert.equal(submissions.at(-1).ppa, '6.1');
+  assert.equal(submissions.at(-1).referrerEmail, '', 'their own email never goes in a referrer box');
 });

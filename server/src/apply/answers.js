@@ -87,7 +87,9 @@ function aboutMe(p, job) {
     .find((l) => l.length > 30 && /^[A-Z]/.test(l) && !/[—–|]/.test(l));
   const title = /^[A-Z][a-z]+( [A-Z][a-z]+)*$/.test(headline) ? headline.toLowerCase() : headline;
   const parts = [`I'm a ${title}${p.years ? ` with ${p.years} years of experience` : ''}${lead ? `, working mostly with ${lead}` : ''}.`];
-  if (p.bio) parts.push(clean(p.bio).split(/(?<=\.)\s/).slice(0, 2).join(' '));
+  const bio = p.bio ? clean(p.bio).split(/(?<=\.)\s/).slice(0, 2).join(' ') : '';
+  if (bio && /^i('m| am)\b/i.test(bio)) return bio; // the bio already introduces them: don't say it twice
+  if (bio) parts.push(bio);
   else if (firstBullet) {
     const verb = firstBullet.split(' ')[0];
     const rest = firstBullet.charAt(0).toLowerCase() + firstBullet.slice(1).replace(/\.?$/, '.');
@@ -110,10 +112,19 @@ function openEnded(question, p, job) {
   if (/why.{0,40}(interest|want|join|apply|excite|us|company|role|position|here)|excit|interest(s|ed) you|draws? you|appeals? to you|motivat|attract/.test(q))
     return `${company}'s work lines up with what I want to build next, and a small team where I can own things end to end is exactly where I do my best work. ${aboutMe(p, job)}`;
   if (/project|proud|accomplish|built|challenge|problem you solved|example of/.test(q))
-    return `${aboutMe(p, job)} I like shipping in small, steady steps, measuring what changed, and keeping the codebase easy for the next person.`;
+  {
+    const me = aboutMe(p, job);
+    return /small, steady steps/i.test(me) ? me : `${me} I like shipping in small, steady steps, measuring what changed, and keeping the codebase easy for the next person.`;
+  }
+  if (/looking for in (your|a|the) next|next role|ideal (role|job|team)|want (in|from) (your|a|the) next/.test(q))
+    return `A small, product-focused team where I can own features end to end, stay close to the people using them, and keep growing as an engineer. I do my best work when I can ship often and see the impact of what I build.`;
   if (/salary|compensation/.test(q)) return '';
-  return aboutMe(p, job);
+  // Only questions about the developer get their introduction; anything else is theirs to answer
+  // (or the language model's, when one is set up), rather than an unrelated paragraph.
+  return ABOUT_YOU.test(q) ? aboutMe(p, job) : '';
 }
+
+const ABOUT_YOU = /about (yourself|you\b)|introduc|summar|describe yourself|your background|who are you|elevator pitch|\bbio\b/;
 
 /**
  * Answers one form question. `options` are the choices for a dropdown or radio group (empty for text).
@@ -146,6 +157,10 @@ export function autoAnswer({ question, options = [], short = true, profile: p, d
     if (!options.length) return "Authorized to work in the US; I don't need sponsorship";
     return options.find((o) => /authori[sz]ed.*(without|no|not).*sponsor|do(es)? not (require|need) sponsorship|citizen or (permanent|green)|(permanent|green card).{0,20}or.{0,20}citizen/i.test(o)) || '';
   }
+  // Grades and class rank: only the developer knows (and the language model must not guess)
+  if (/\b(gpa|ppa|grade point|grades?|grading|class rank|rank (with)?in|cohort|percentile)\b/.test(q)) return '';
+  // Someone else's details (a referrer, a reference, a manager): never the developer's own
+  if (/referr?er'?s?\b.{0,20}(name|e-?mail|phone|contact)|(name|e-?mail|phone|contact).{0,25}\b(referr?er|reference|manager|supervisor)|\breference'?s\b/.test(q)) return '';
   if (/criminal|convict|felony|misdemeanor/.test(q)) return options.length ? options.find((o) => DECLINE_OPT.test(o)) || '' : '';
   if (/clearance/.test(q)) return options.length ? choose(options, 'no', { positive: false }) || choose(options, 'none', { positive: false }) || '' : 'None';
   if (/\b(bachelor|master|ph\.?d|degree|diploma|graduat|gpa)\b/.test(q)) {
@@ -244,5 +259,5 @@ export function autoAnswer({ question, options = [], short = true, profile: p, d
   // Links
   if (/url|link|website|profile|portfolio/.test(q)) return p.links?.portfolio || p.links?.github || p.links?.linkedin || '';
 
-  return short ? clean(aboutMe(p, job).split(/(?<=\.)\s/)[0]) : openEnded(question, p, job);
+  return short ? (ABOUT_YOU.test(q) ? clean(aboutMe(p, job).split(/(?<=\.)\s/)[0]) : '') : openEnded(question, p, job);
 }

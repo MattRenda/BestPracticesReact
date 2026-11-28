@@ -32,7 +32,7 @@ export async function callModel(env, system, prompt, maxTokens) {
 
 /** Questions only the developer can answer truthfully. */
 export const FACTUAL =
-  /authori[sz]|sponsor|visa|citizen|green card|clearance|salary|compensation|\bpay\b|wage|relocat|start date|notice period|available to start|when can you start|years of|gender|pronoun|\bsex\b|race|ethnic|hispanic|latin|veteran|disabilit|criminal|convict|felony|\bage\b|18 years|over 18|degree|gpa|graduat|address|zip|postal|phone|referr|how did you hear|located|location|reside|live in|on-?site|in-?office|in person|commute|hybrid|time ?zone|hours|shift|travel|background check|drug|non-?compete|current(ly)? employ|notice/i;
+  /authori[sz]|sponsor|visa|citizen|green card|clearance|salary|compensation|\bpay\b|wage|relocat|start date|notice period|available to start|when can you start|years of|gender|pronoun|\bsex\b|race|ethnic|hispanic|latin|veteran|disabilit|criminal|convict|felony|\bage\b|18 years|over 18|degree|gpa|\bppa\b|grading|class rank|cohort|percentile|referrer|graduat|address|zip|postal|phone|referr|how did you hear|located|location|reside|live in|on-?site|in-?office|in person|commute|hybrid|time ?zone|hours|shift|travel|background check|drug|non-?compete|current(ly)? employ|notice/i;
 
 /** `content` is a prompt string or an array of content blocks (text, document…). */
 export async function callClaude(env, system, content, maxTokens) {

@@ -80,3 +80,17 @@ test('citizenship: answered from the profile once the developer says, never gues
   assert.equal(as('')('Are you currently a US Citizen?', YN), '', 'not said: comes back to the developer');
   assert.equal(ask('Where are you currently located?'), 'Sacramento, CA');
 });
+
+test('fallbacks: unknown questions come back to the developer; grades, rank and other people’s details are never filled in', () => {
+  assert.equal(ask('What was (or currently is) your PPA?'), '');
+  assert.equal(ask('What is your GPA?'), '');
+  assert.equal(ask('Where do you rank within your cohort?'), '');
+  assert.equal(ask("What's your referrer's email?"), '');
+  assert.equal(ask('Reference name and phone number'), '');
+  assert.equal(ask('What is your favorite data structure?'), '', 'not an introduction in disguise');
+  assert.match(ask('Tell us about yourself', [], false), /10 years of experience/);
+  assert.match(ask('What are you looking for in your next role?', [], false), /own features end to end/);
+  const intro = "I'm a full-stack engineer who ships. I like small, steady steps.";
+  const bioAnswer = autoAnswer({ question: 'Tell us about yourself', options: [], short: false, profile: { ...profile, bio: intro }, defaults: formDefaults(profile), job });
+  assert.equal(bioAnswer, intro, 'a bio that already introduces them is used as is, not repeated');
+});

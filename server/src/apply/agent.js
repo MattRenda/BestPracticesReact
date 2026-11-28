@@ -347,7 +347,13 @@ export function createApplier(
     for (const f of page.frames())
       n += await f
         .evaluate(() =>
-          [...document.querySelectorAll('input[required], input[aria-required="true"], textarea[required], textarea[aria-required="true"], select[required]')].filter((el) => {
+          [
+            ...document.querySelectorAll('input[required], input[aria-required="true"], textarea[required], textarea[aria-required="true"], select[required]'),
+            // Ashby: required is only a class on the question title
+            ...[...document.querySelectorAll('.ashby-application-form-field-entry')]
+              .filter((e) => e.querySelector('.ashby-application-form-question-title[class*="_required"]'))
+              .flatMap((e) => [...e.querySelectorAll('input[type="text"], input[type="email"], input[type="tel"], input[type="url"], input[type="number"], input:not([type]), textarea')].filter((i) => i.getAttribute('role') !== 'combobox')),
+          ].filter((el, i, all) => all.indexOf(el) === i).filter((el) => {
             if (el.disabled || el.type === 'hidden' || el.type === 'checkbox' || el.type === 'radio') return false;
             if (el.type === 'file') return !el.files?.length;
             const r = el.getBoundingClientRect();
@@ -384,7 +390,7 @@ export function createApplier(
       for (let i = 0; i < n; i++) {
         const el = loc.nth(i);
         const t = ((await el.innerText().catch(() => '')) || (await el.getAttribute('aria-label').catch(() => '')) || '').trim();
-        if (t) msgs.push(t.slice(0, 120));
+        if (t) msgs.push(t.slice(0, 600));
       }
     }
     return [...new Set(msgs)];
@@ -560,7 +566,10 @@ export function createApplier(
         }
         if (waited >= 3000) {
           const errors = await validationErrors(page);
-          if (errors.length) return await done('failed', `Didn’t go through: the form didn’t accept it (${errors.slice(0, 3).join('; ')})`, [], filled);
+          // "Missing entry for required field: X" (Ashby) and the like: questions for the developer, not a dead end.
+          const asked = [...new Set(errors.flatMap((e) => e.replace(/\s+/g, ' ').split(/missing entry for required field:\s*/i).slice(1).map((q) => q.replace(/\s*•?\s*$/, '').trim())).filter(Boolean))];
+          if (asked.length) return await done('needs_you', `${asked.length === 1 ? 'A question' : `${asked.length} questions`} only you can answer`, asked, filled);
+          if (errors.length) return await done('failed', `Didn’t go through: the form didn’t accept it (${errors.slice(0, 3).map((e) => e.slice(0, 160)).join('; ')})`, [], filled);
         }
       }
       return await done('failed', 'May not have gone through: the site didn’t show a confirmation, often a hidden bot check', [], filled);
