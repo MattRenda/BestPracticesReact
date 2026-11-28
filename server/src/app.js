@@ -174,8 +174,9 @@ export function createApp(
         else if (gp.resume_file) applier.removeFilesFor(guestId, gp.resume_file);
         db.prepare(
           `UPDATE dev_profiles SET phone = COALESCE(NULLIF(phone, ''), ?),
-             work_authorized = COALESCE(NULLIF(work_authorized, ''), ?), needs_sponsorship = COALESCE(NULLIF(needs_sponsorship, ''), ?) WHERE user_id = ?`,
-        ).run(gp.phone, gp.work_authorized, gp.needs_sponsorship, userId);
+             work_authorized = COALESCE(NULLIF(work_authorized, ''), ?), needs_sponsorship = COALESCE(NULLIF(needs_sponsorship, ''), ?),
+             us_citizen = COALESCE(NULLIF(us_citizen, ''), ?) WHERE user_id = ?`,
+        ).run(gp.phone, gp.work_authorized, gp.needs_sponsorship, gp.us_citizen, userId);
       }
       db.prepare('UPDATE OR IGNORE dev_swipes SET dev_id = ? WHERE dev_id = ?').run(userId, guestId);
       db.prepare('UPDATE OR IGNORE reports SET reporter_id = ? WHERE reporter_id = ?').run(userId, guestId);

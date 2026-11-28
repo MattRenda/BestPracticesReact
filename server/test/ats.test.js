@@ -184,7 +184,7 @@ test('a startup connects Greenhouse; its roles come in, a right swipe goes throu
 
   const dev = client();
   await dev.signIn('swiper@example.com');
-  await dev.req('PUT', '/profile', { name: 'Dana Dev', headline: 'Engineer', skills: 'React, Node.js', location: 'Sacramento, CA', work_pref: 'remote', years: 8, phone: '555', work_authorized: 'yes', needs_sponsorship: 'no', experience: 'Engineer at X, 2018 - Present' });
+  await dev.req('PUT', '/profile', { name: 'Dana Dev', headline: 'Engineer', skills: 'React, Node.js', location: 'Sacramento, CA', work_pref: 'remote', years: 8, phone: '555', work_authorized: 'yes', needs_sponsorship: 'no', us_citizen: 'yes', experience: 'Engineer at X, 2018 - Present' });
   const card = (await dev.req('GET', '/deck')).body.find((c) => c.title === 'Founding Engineer');
   assert.ok(card, 'in the deck even with form systems off');
   await dev.req('POST', `/deck/${card.id}`, { liked: true });

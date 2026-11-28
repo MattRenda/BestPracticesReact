@@ -52,7 +52,7 @@ export interface DevProfile {
   sent?: string[]
 }
 
-export type ApplyField = 'name' | 'phone' | 'work_authorized' | 'needs_sponsorship' | 'resume'
+export type ApplyField = 'name' | 'phone' | 'work_authorized' | 'needs_sponsorship' | 'us_citizen' | 'resume'
 
 export type ApplicationState = 'queued' | 'running' | 'review' | 'submitted' | 'needs_you' | 'failed' | 'canceled' | 'self_applied'
 

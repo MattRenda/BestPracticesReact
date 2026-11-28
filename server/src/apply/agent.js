@@ -42,6 +42,7 @@ export function applyReadiness(p) {
   if (!p?.phone) missing.push('phone');
   if (!['yes', 'no'].includes(p?.work_authorized)) missing.push('work_authorized');
   if (!['yes', 'no'].includes(p?.needs_sponsorship)) missing.push('needs_sponsorship');
+  if (!['yes', 'no'].includes(p?.us_citizen)) missing.push('us_citizen'); // many forms ask; never guessed
   // No resume uploaded is fine: HireMe builds one from the profile (see resumeFor).
   return missing;
 }

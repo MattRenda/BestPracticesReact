@@ -13,7 +13,7 @@ function paragraphs(text: string, max = 2400) {
     .map((p, i) => <p key={i}>{p}</p>)
 }
 
-const FIELD_LABEL: Record<string, string> = { name: 'your full name', phone: 'your phone', work_authorized: 'US work authorization', needs_sponsorship: 'sponsorship' }
+const FIELD_LABEL: Record<string, string> = { name: 'your full name', phone: 'your phone', work_authorized: 'US work authorization', needs_sponsorship: 'sponsorship', us_citizen: 'US citizenship' }
 
 /** Swipe right and HireMe applies for you. Swipe left to skip. Nothing to fill in here. */
 export function Discover({ me, onChange }: { me: Me; onChange: () => void }) {

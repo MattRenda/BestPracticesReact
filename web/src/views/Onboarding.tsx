@@ -43,6 +43,7 @@ type Draft = {
   location: string
   auth: '' | 'yes' | 'no'
   sponsor: '' | 'yes' | 'no'
+  citizen: '' | 'yes' | 'no'
   links: Links
   first: string
   last: string
@@ -54,7 +55,7 @@ type Draft = {
   resume: string
   email: string
 }
-const EMPTY: Draft = { kinds: [], skills: [], years: null, work: '', location: '', auth: '', sponsor: '', links: {}, first: '', last: '', headline: '', bio: '', experience: '', phone: '', resume: '', email: '' }
+const EMPTY: Draft = { kinds: [], skills: [], years: null, work: '', location: '', auth: '', sponsor: '', citizen: '', links: {}, first: '', last: '', headline: '', bio: '', experience: '', phone: '', resume: '', email: '' }
 const KEY = 'hireme-onboarding'
 type Step = 'kinds' | 'skills' | 'years' | 'work' | 'auth' | 'links' | 'name' | 'review' | 'contact'
 
@@ -198,6 +199,7 @@ export function Onboarding({ isGuest, email, pendingEmail, onDone }: { isGuest: 
       phone: d.phone.trim(),
       work_authorized: d.auth,
       needs_sponsorship: d.sponsor,
+      us_citizen: d.citizen,
     }
     await api.saveProfile(profile)
     try {
@@ -308,10 +310,12 @@ export function Onboarding({ isGuest, email, pendingEmail, onDone }: { isGuest: 
       )
       break
     case 'auth':
-      canGo = !!d.auth && !!d.sponsor
+      canGo = !!d.auth && !!d.sponsor && !!d.citizen
       body = (
         <>
-          <Q title="Two quick ones every application asks" sub="HireMe always answers these exactly as you say." />
+          <Q title="Three quick ones every application asks" sub="HireMe always answers these exactly as you say." />
+          {/* A citizen can work in the US without sponsorship: answering yes fills in the other two (still changeable). */}
+          <YesNo label="Are you a U.S. citizen?" value={d.citizen} onChange={(v) => update(v === 'yes' ? { citizen: v, auth: 'yes', sponsor: 'no' } : { citizen: v })} />
           <YesNo label="Can you work in the US?" value={d.auth} onChange={(v) => update({ auth: v })} />
           <YesNo label="Will you need visa sponsorship?" value={d.sponsor} onChange={(v) => update({ sponsor: v })} />
         </>

@@ -115,7 +115,7 @@ test('a right swipe without application details waits instead of applying', asyn
   const r = (await dev.req('POST', `/deck/${roleId('main')}`, { liked: true })).body;
   assert.equal(r.application, null);
   assert.equal(r.waiting, 'profile');
-  assert.deepEqual((await dev.req('GET', '/profile')).body.applyMissing.sort(), ['needs_sponsorship', 'phone', 'work_authorized']);
+  assert.deepEqual((await dev.req('GET', '/profile')).body.applyMissing.sort(), ['needs_sponsorship', 'phone', 'us_citizen', 'work_authorized']);
   assert.equal((await dev.req('POST', '/applications', { roleId: roleId('main') })).status, 400, 'still missing details');
 });
 
@@ -123,7 +123,7 @@ test('HireMe fills, uploads, answers and submits the form for the developer', as
   if (!browserOk) return t.skip('no browser available');
   const dev = client();
   await dev.signIn('matt@example.com');
-  await dev.req('PUT', '/profile', { ...PROFILE, phone: '916-555-0100', work_authorized: 'yes', needs_sponsorship: 'no' });
+  await dev.req('PUT', '/profile', { ...PROFILE, phone: '916-555-0100', work_authorized: 'yes', needs_sponsorship: 'no', us_citizen: 'yes' });
   // Upload a resume PDF
   const pdf = Buffer.from('%PDF-1.4\n' + 'x'.repeat(200));
   assert.equal((await dev.req('POST', '/profile/resume', { name: 'Matt Renda Resume.pdf', data: pdf.toString('base64') })).status, 200);
@@ -231,7 +231,7 @@ test('a form wiped after HireMe filled it (late page load) is filled again befor
   if (!browserOk) return t.skip('no browser available');
   const dev = client();
   await dev.signIn('wipe@example.com'); // its own developer, so the daily limit of the others isn't touched
-  await dev.req('PUT', '/profile', { ...PROFILE, name: 'Wes Ipe', phone: '916-555-0102', work_authorized: 'yes', needs_sponsorship: 'no' });
+  await dev.req('PUT', '/profile', { ...PROFILE, name: 'Wes Ipe', phone: '916-555-0102', work_authorized: 'yes', needs_sponsorship: 'no', us_citizen: 'yes' });
   const before = submissions.length;
   await dev.req('POST', `/deck/${roleId('?wipe=1')}`, { liked: true });
   await applier.tick();
@@ -255,7 +255,7 @@ test('common questions are answered from the profile and its form defaults; one 
   if (!browserOk) return t.skip('no browser available');
   const dev = client();
   await dev.signIn('kit@example.com');
-  await dev.req('PUT', '/profile', { ...PROFILE, name: 'Kit Lee', phone: '916-555-0101', work_authorized: 'yes', needs_sponsorship: 'no', work_pref: 'hybrid', salary_min: 150000 });
+  await dev.req('PUT', '/profile', { ...PROFILE, name: 'Kit Lee', phone: '916-555-0101', work_authorized: 'yes', needs_sponsorship: 'no', us_citizen: 'yes', work_pref: 'hybrid', salary_min: 150000 });
   const p = (await dev.req('GET', '/profile')).body;
   assert.deepEqual([p.form_defaults.salary, p.form_defaults.notice, p.form_defaults.onsite], ['$150,000', '2 weeks', 'yes']);
 
@@ -283,7 +283,7 @@ test('review before sending: HireMe fills the form, then waits for the developer
   if (!browserOk) return t.skip('no browser available');
   const dev = client();
   await dev.signIn('careful@example.com');
-  await dev.req('PUT', '/profile', { ...PROFILE, name: 'Cam Ray', phone: '916-555-0102', work_authorized: 'yes', needs_sponsorship: 'no', review_first: true });
+  await dev.req('PUT', '/profile', { ...PROFILE, name: 'Cam Ray', phone: '916-555-0102', work_authorized: 'yes', needs_sponsorship: 'no', us_citizen: 'yes', review_first: true });
   const before = submissions.length;
   const sw = await dev.req('POST', `/deck/${roleId('main')}`, { liked: true });
   assert.equal(sw.body.application?.state, 'queued', JSON.stringify(sw.body));
@@ -307,7 +307,7 @@ test('Ashby forms: Yes/No buttons and choice questions titled by a label are ans
   if (!browserOk) return t.skip('no browser available');
   const dev = client();
   await dev.signIn('ashby@example.com');
-  await dev.req('PUT', '/profile', { ...PROFILE, name: 'Ash By', phone: '916-555-0103', work_authorized: 'yes', needs_sponsorship: 'no' });
+  await dev.req('PUT', '/profile', { ...PROFILE, name: 'Ash By', phone: '916-555-0103', work_authorized: 'yes', needs_sponsorship: 'no', us_citizen: 'yes' });
   await dev.req('POST', `/deck/${roleId('form')}`, { liked: true });
   await applier.tick();
   const a = (await dev.req('GET', '/applications')).body.find((x) => x.role_id === roleId('form'));
@@ -339,7 +339,7 @@ test('grades are answered without a made-up number; a referrer’s email is neve
   if (!browserOk) return t.skip('no browser available');
   const dev = client();
   await dev.signIn('grades@example.com');
-  await dev.req('PUT', '/profile', { ...PROFILE, name: 'Gra Des', phone: '916-555-0105', work_authorized: 'yes', needs_sponsorship: 'no', bio: "I'm a software engineer with 10 years of experience." });
+  await dev.req('PUT', '/profile', { ...PROFILE, name: 'Gra Des', phone: '916-555-0105', work_authorized: 'yes', needs_sponsorship: 'no', us_citizen: 'yes', bio: "I'm a software engineer with 10 years of experience." });
   await dev.req('POST', `/deck/${roleId('ppa')}`, { liked: true });
   const mine = () => db.prepare("SELECT a.* FROM applications a JOIN users u ON u.id = a.dev_id WHERE u.email = 'grades@example.com'").get();
   for (let i = 0; i < 6 && ['queued', 'running'].includes(mine()?.state); i++) await applier.tick(); // other tests may have left some queued
@@ -353,7 +353,7 @@ test('grades are answered without a made-up number; a referrer’s email is neve
 test('roles for another region stay out of the deck, and a form limited to another region is skipped quietly', async (t) => {
   const dev = client();
   await dev.signIn('region@example.com');
-  await dev.req('PUT', '/profile', { ...PROFILE, location: 'Sacramento, CA', name: 'Re Gion', phone: '916-555-0106', work_authorized: 'yes', needs_sponsorship: 'no' });
+  await dev.req('PUT', '/profile', { ...PROFILE, location: 'Sacramento, CA', name: 'Re Gion', phone: '916-555-0106', work_authorized: 'yes', needs_sponsorship: 'no', us_citizen: 'yes' });
   const deck = (await dev.req('GET', '/deck')).body;
   assert.ok(Array.isArray(deck) && deck.length > 0, JSON.stringify(deck).slice(0, 200));
   assert.ok(!deck.some((r) => r.id === roleId('latam')), 'the Latam role is not offered');
@@ -378,7 +378,7 @@ test('roles for another region stay out of the deck, and a form limited to anoth
 test('on restart, waiting applications are re-checked: other-region roles dropped, newly answerable ones re-sent', async () => {
   const dev = client();
   await dev.signIn('sweep@example.com');
-  await dev.req('PUT', '/profile', { ...PROFILE, location: 'Rocklin, CA', name: 'Sw Eep', phone: '916-555-0107', work_authorized: 'yes', needs_sponsorship: 'no' });
+  await dev.req('PUT', '/profile', { ...PROFILE, location: 'Rocklin, CA', name: 'Sw Eep', phone: '916-555-0107', work_authorized: 'yes', needs_sponsorship: 'no', us_citizen: 'yes' });
   const uid = db.prepare("SELECT id FROM users WHERE email = 'sweep@example.com'").get().id;
   const add = (q, missing) => db.prepare("INSERT INTO applications (dev_id, role_id, state, missing) VALUES (?, ?, 'needs_you', ?)").run(uid, roleId(q), JSON.stringify(missing));
   add('latam', ['https://form.typeform.com/to/WxLuvoDv']);

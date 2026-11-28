@@ -52,7 +52,7 @@ function client() {
 }
 
 const DEV_PROFILE = { name: 'Dana Dev', headline: 'Full-stack engineer', skills: 'React, Node.js, TypeScript', location: 'Sacramento, CA', work_pref: 'remote', years: 8 };
-const READY = { ...DEV_PROFILE, phone: '555-010-1234', work_authorized: 'yes', needs_sponsorship: 'no', experience: 'Engineer at Example Co, 2018 - Present' };
+const READY = { ...DEV_PROFILE, phone: '555-010-1234', work_authorized: 'yes', needs_sponsorship: 'no', us_citizen: 'yes', experience: 'Engineer at Example Co, 2018 - Present' };
 
 let seq = 0;
 /** An imported startup with one open role, the way the importer stores them. */
