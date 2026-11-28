@@ -192,6 +192,10 @@
     return true;
   }
 
+  // A question that's really "go fill out our other form": a link to Typeform, Google Forms and the like.
+  const OUTSIDE_FORM = /https?:\/\/(?:[\w-]+\.)?(?:typeform\.com|forms\.gle|docs\.google\.com\/forms|jotform\.com|form\.jotform\.com|tally\.so|airtable\.com\/(?:shr|app)\w*|forms\.office\.com|surveymonkey\.com)[^\s"'<>)]*/i;
+  const outsideForm = (el, question) => (question.match(OUTSIDE_FORM) || textOf(entryOf(el)).match(OUTSIDE_FORM) || [])[0] || '';
+
   let seq = 0;
 
   /**
@@ -205,7 +209,7 @@
     const fields = [...document.querySelectorAll('input, textarea, select')].filter(usable);
     if (!fields.filter((f) => f.type !== 'hidden').length) return null;
 
-    const out = { filled: 0, combos: [], missing: [], frame: location.href };
+    const out = { filled: 0, combos: [], missing: [], outside: [], frame: location.href };
     const doneGroups = new Set();
     const fill = (el, v) => {
       setNative(el, v);
@@ -282,6 +286,13 @@
       }
 
       if (el.value) continue;
+
+      // "Complete this other form": nothing HireMe can answer here; the developer is told what's wanted.
+      const elsewhere = outsideForm(el, question);
+      if (elsewhere) {
+        if (isRequired(el)) out.missing.push(question), out.outside.push(elsewhere);
+        continue;
+      }
 
       if (/cover letter/.test(q) && el instanceof HTMLTextAreaElement) {
         if (coverLetter) fill(el, coverLetter);

@@ -54,6 +54,9 @@ before(async () => {
     db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', ?, 'Senior React Engineer', 'React and Node at Acme.', ?, 'React')").run(sid, `ashby:${q || 'main'}`, `${siteBase}/job${q}`);
   db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', 'ashby:form', 'Senior Engineer', 'React and Node at Acme.', ?, 'React')").run(sid, `${siteBase}/ashby`);
   db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', 'ashby:ppa', 'Senior Engineer', 'React and Node at Acme.', ?, 'React')").run(sid, `${siteBase}/ashby?ppa=1`);
+  for (const q of ['chile', 'typeform'])
+    db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', ?, 'Senior Engineer', 'React and Node at Acme.', ?, 'React')").run(sid, `ashby:${q}`, `${siteBase}/ashby?${q}=1`);
+  db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, location, apply_url, skills) VALUES (?, 'ats', 'ashby:latam', 'Software Engineer - Latam', 'React and Node at Acme.', 'Remote', ?, 'React')").run(sid, `${siteBase}/ashby`);
 
   try {
     await applier.testRun(`${siteBase}/thanks`, { company: 'x', title: 'y' });
@@ -352,4 +355,29 @@ test('grades come back to the developer instead of a filler sentence; a referrer
   assert.equal(a.state, 'submitted', `${a.state}: ${a.error}`);
   assert.equal(submissions.at(-1).ppa, '6.1');
   assert.equal(submissions.at(-1).referrerEmail, '', 'their own email never goes in a referrer box');
+});
+
+test('roles for another region stay out of the deck, and a form limited to another region is skipped quietly', async (t) => {
+  const dev = client();
+  await dev.signIn('region@example.com');
+  await dev.req('PUT', '/profile', { ...PROFILE, location: 'Sacramento, CA', name: 'Re Gion', phone: '916-555-0106', work_authorized: 'yes', needs_sponsorship: 'no' });
+  const deck = (await dev.req('GET', '/deck')).body;
+  assert.ok(Array.isArray(deck) && deck.length > 0, JSON.stringify(deck).slice(0, 200));
+  assert.ok(!deck.some((r) => r.id === roleId('latam')), 'the Latam role is not offered');
+
+  if (!browserOk) return t.skip('no browser available');
+  const mine = (q) => db.prepare("SELECT a.* FROM applications a JOIN users u ON u.id = a.dev_id WHERE u.email = 'region@example.com' AND a.role_id = ?").get(roleId(q));
+  const run = async (q) => {
+    await dev.req('POST', `/deck/${roleId(q)}`, { liked: true });
+    for (let i = 0; i < 6 && ['queued', 'running'].includes(mine(q)?.state); i++) await applier.tick();
+    return mine(q);
+  };
+  const chile = await run('chile');
+  assert.equal(chile.state, 'canceled', `${chile.state}: ${chile.error}`);
+  assert.match(chile.error, /only for people based in Latin America/);
+
+  const tf = await run('typeform');
+  assert.equal(tf.state, 'needs_you', `${tf.state}: ${tf.error}`);
+  assert.match(tf.error, /separate form .*typeform\.com/);
+  assert.deepEqual(JSON.parse(tf.missing), ['https://form.typeform.com/to/WxLuvoDv']);
 });

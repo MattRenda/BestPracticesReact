@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { coverNote, draftAnswer, FACTUAL } from './ai.js';
 import { letterHtml, profileResume, resumeHtml } from './resume.js';
 import { autoAnswer } from './answers.js';
+import { regionLimit, livesInRegion, regionName } from '../regions.js';
 
 const FILLER = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'filler.js'), 'utf8');
 const DECLINE = /decline|prefer not|don.?t wish|do not wish|not to (say|answer|disclose|self)|choose not/i;
@@ -423,6 +424,8 @@ export function createApplier(
           await sleep(250);
         }
       }
+      // Nothing matched: leave it empty rather than whatever the site suggested first (a wrong city, say).
+      await input.fill('').catch(() => {});
       await input.press('Escape').catch(() => {});
     } catch {
       /* fall through */
@@ -496,9 +499,13 @@ export function createApplier(
         if (roleId) db.prepare('UPDATE roles SET lang = ? WHERE id = ?').run(pageLang, roleId);
         return await done('canceled', `The application is in ${LANGUAGE_NAMES[pageLang] || 'another language'}, so HireMe skipped it`);
       }
+      // A form that says who can apply ("open specifically for Chile based engineers"): skipped quietly if that isn't them.
+      const limit = regionLimit({ description: texts[0] });
+      if (limit && !livesInRegion(profile.location, limit)) return await done('canceled', `This role is only for people based in ${regionName(limit)}, so HireMe skipped it`);
 
       // Fill every frame. The filler skips fields that already hold a value, so running it again only fills
       // what's empty: some sites (Greenhouse's new boards) finish loading after we start and wipe the form.
+      const outside = [];
       const fillAll = async () => {
         let n = 0;
         const miss = [];
@@ -510,6 +517,7 @@ export function createApplier(
           if (!res) continue;
           n += res.filled;
           miss.push(...res.missing);
+          outside.push(...(res.outside || []));
           for (const c of res.combos) {
             if (await chooseCombo(frame, c)) n++;
             else if (c.required) miss.push(c.question);
@@ -527,6 +535,7 @@ export function createApplier(
       const uniq = [...new Set(missing.map((m) => m.trim()).filter(Boolean))];
 
       if (!filled) return await done('failed', 'No application form found on the page');
+      if (outside.length) return await done('needs_you', `They want a separate form filled out too: ${outside[0]}. Fill it in, then paste that form’s link here and HireMe sends the application`, uniq, filled);
       if (uniq.length) return await done('needs_you', `${uniq.length === 1 ? 'A question' : `${uniq.length} questions`} only you can answer`, uniq, filled);
       if ((await hasCaptcha(page)) && !(await checkPassed(page))) {
         if (!human) return await done('failed', CHECK_BLOCKED, [], filled);

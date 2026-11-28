@@ -49,6 +49,14 @@
         <div class="ashby-application-form-input-radio-group-option"><span><input type="radio" id="start-3" name="start" value="More than 1 month" /></span><label for="start-3">More than 1 month</label></div>
       </fieldset>
 
+      <!-- ?chile=1: the form says who can apply. ?typeform=1: a question that's a link to another form. -->
+      <p id="chile-note">This application is open specifically for Chile based engineers. Please use the other applications if you are not based in Chile.</p>
+      <div id="typeform-block" class="_fieldEntry_1e3gg_28 ashby-application-form-field-entry">
+        <label class="_heading_f7cvd_52 _required_f7cvd_91 ashby-application-form-question-title" for="tf">https://form.typeform.com/to/WxLuvoDv</label>
+        <p>Please copy over the above link into a new browser tab and complete this form to be considered for this role. Thanks!</p>
+        <input type="url" id="tf" class="ashby-application-form-input" placeholder="https://example.com..." />
+      </div>
+
       <!-- ?ppa=1: a grade question only the developer can answer, and a box for someone else's email. -->
       <div id="ppa-block">
         <div class="_fieldEntry_1e3gg_28 ashby-application-form-field-entry">
@@ -73,6 +81,8 @@
     </form>
     <script>
       if (!/[?&]ppa=1/.test(location.search)) document.getElementById('ppa-block').remove();
+      if (!/[?&]chile=1/.test(location.search)) document.getElementById('chile-note').remove();
+      if (!/[?&]typeform=1/.test(location.search)) document.getElementById('typeform-block').remove();
       // Like Ashby's React handlers: a Yes/No click records the choice and never submits the form.
       for (const b of document.querySelectorAll('.ashby-application-form-input-yesno button')) {
         b.addEventListener('click', (e) => {

@@ -14,6 +14,7 @@ import { createSecrets } from './secrets.js';
 import { createAtsApi } from './apply/ats-api.js';
 import { autoAnswer } from './apply/answers.js';
 import { languageOf } from './lang.js';
+import { regionLimit, livesInRegion } from './regions.js';
 import { createFindMe } from './findme.js';
 
 const WEB_DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/dist');
@@ -408,7 +409,9 @@ export function createApp(
         r.lang = languageOf([r.title, r.description, r.s_one_liner, r.s_about].filter(Boolean).join('\n'));
         setLang.run(r.lang, r.id);
       }
-    const scored = rows.filter((r) => !r.lang || r.lang === 'en').map((r) => {
+    // Roles for another part of the world ("- Latam", "Remote (EMEA)", "only Chile-based engineers") are skipped
+    // unless the developer is based there.
+    const scored = rows.filter((r) => (!r.lang || r.lang === 'en') && livesInRegion(me.location, regionLimit(r))).map((r) => {
       const overlap = skillList(r.skills).filter((k) => mine.has(k));
       const modeFit = me.work_pref === 'any' || me.work_pref === r.work_mode ? 1 : 0;
       const underpays = me.salary_min && r.salary_max && r.salary_max < me.salary_min ? 1 : 0;

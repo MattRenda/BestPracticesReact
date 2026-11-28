@@ -135,6 +135,23 @@ export function Applications({ onChange }: { onChange: () => void }) {
   )
 }
 
+/** A question that's really a link to the company's other form (Typeform, Google Forms…). */
+const OUTSIDE_FORM = /^https?:\/\/\S*(typeform\.com|forms\.gle|docs\.google\.com\/forms|jotform|tally\.so|airtable\.com|forms\.office\.com|surveymonkey\.com)\S*$/i
+
+/** The label for a question box; an outside-form link becomes a link with what to do. */
+function QuestionLabel({ q }: { q: string }) {
+  if (!OUTSIDE_FORM.test(q.trim())) return <>{q}</>
+  return (
+    <>
+      They want a separate form filled out:{' '}
+      <a href={q.trim()} target="_blank" rel="noreferrer">
+        open their form
+      </a>
+      <small className="muted"> Fill it in there, then paste that form’s link here.</small>
+    </>
+  )
+}
+
 /** One box per question, however many applications asked it. Answers are saved and reused on later forms. */
 function AnswerOnce({ questions, waiting, onDone }: { questions: string[]; waiting: Application[]; onDone: (requeued: number) => void }) {
   const [answers, setAnswers] = useState<Record<string, string>>({})
@@ -168,7 +185,7 @@ function AnswerOnce({ questions, waiting, onDone }: { questions: string[]; waiti
       {questions.map((q) => (
         <label key={q} className="field">
           <span>
-            {q} {count(q) > 1 && <em className="muted">· {count(q)} applications</em>}
+            <QuestionLabel q={q} /> {count(q) > 1 && <em className="muted">· {count(q)} applications</em>}
           </span>
           <input value={answers[q] ?? ''} onChange={(e) => setAnswers((a) => ({ ...a, [q]: e.target.value }))} />
         </label>
@@ -286,7 +303,9 @@ function ApplicationSheet({ app, onClose, onChanged }: { app: Application | null
             <p className="small">Answer these and HireMe will finish the application. Your answers are saved for other forms that ask the same thing.</p>
             {app.missing.map((q) => (
               <label key={q} className="field">
-                <span>{q}</span>
+                <span>
+                  <QuestionLabel q={q} />
+                </span>
                 <input value={answers[q] ?? ''} onChange={(e) => setAnswers((a) => ({ ...a, [q]: e.target.value }))} required />
               </label>
             ))}
