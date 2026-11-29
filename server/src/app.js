@@ -186,6 +186,22 @@ export function createApp(
     return { sent: sendLiked(userId, liked) };
   }
 
+  /**
+   * The same job at the same company already applied to under another listing (a re-post gets a new id):
+   * applying again would be a double application.
+   */
+  const SAME_JOB_APPLIED = `EXISTS (SELECT 1 FROM applications a2 JOIN roles r2 ON r2.id = a2.role_id
+      WHERE a2.dev_id = @dev AND a2.role_id != r.id AND a2.state IN ('submitted', 'self_applied')
+        AND r2.startup_id = r.startup_id AND lower(trim(r2.title)) = lower(trim(r.title))
+        AND lower(trim(r2.location)) = lower(trim(r.location)))`; // same title elsewhere is a different opening
+  const appliedToSameJob = (devId, roleId) => !!db.prepare(`SELECT 1 FROM roles r WHERE r.id = @role AND ${SAME_JOB_APPLIED}`).get({ dev: devId, role: roleId });
+  /** Queue an application, unless they already applied to this job under another listing (kept, marked as such). */
+  function enqueueOnce(devId, roleId) {
+    if (!appliedToSameJob(devId, roleId)) return applier.enqueue(devId, roleId);
+    db.prepare("INSERT OR IGNORE INTO applications (dev_id, role_id, state, error) VALUES (?, ?, 'canceled', 'Already applied to this job at this company')").run(devId, roleId);
+    return db.prepare('SELECT * FROM applications WHERE dev_id = ? AND role_id = ?').get(devId, roleId);
+  }
+
   /** Recent right swipes HireMe hasn't applied to yet (never tried, so a canceled one isn't sent again). */
   const unsentLiked = (userId) =>
     db
@@ -207,7 +223,7 @@ export function createApp(
         .get({ id, max: MAX_HEADCOUNT });
       const already = db.prepare('SELECT 1 FROM applications WHERE dev_id = ? AND role_id = ?').get(userId, id);
       if (role && !already) {
-        applier.enqueue(userId, id);
+        if (enqueueOnce(userId, id)?.state === 'canceled') continue;
         sent.push(role.name);
       }
     }
@@ -400,6 +416,7 @@ export function createApp(
          FROM roles r JOIN startups s ON s.id = r.startup_id
          WHERE ${LIVE} AND ${SENDABLE()}
            AND NOT EXISTS (SELECT 1 FROM dev_swipes d WHERE d.role_id = r.id AND d.dev_id = @me)
+           AND NOT ${SAME_JOB_APPLIED.replace('@dev', '@me')}
            AND NOT EXISTS (SELECT 1 FROM reports x WHERE x.reporter_id = @me AND x.target_type = 'startup' AND x.target_id = s.id)
          ORDER BY COALESCE(r.posted_at, r.created_at) DESC LIMIT 2000`,
       )
@@ -456,7 +473,7 @@ export function createApp(
     if (liked && req.user.isGuest) out.waiting = 'email';
     else if (liked) {
       const missing = applyReadiness(applier.profileFor(req.user.id));
-      if (!missing.length) out.application = publicApplication(applier.enqueue(req.user.id, roleId));
+      if (!missing.length) out.application = publicApplication(enqueueOnce(req.user.id, roleId));
       else out.waiting = 'profile';
     }
     res.json(out);
@@ -505,7 +522,7 @@ export function createApp(
     db.prepare(
       `INSERT INTO dev_swipes (dev_id, role_id, liked) VALUES (?, ?, 1) ON CONFLICT (dev_id, role_id) DO UPDATE SET liked = 1`,
     ).run(req.user.id, roleId);
-    res.status(201).json(publicApplication(applier.enqueue(req.user.id, roleId)));
+    res.status(201).json(publicApplication(enqueueOnce(req.user.id, roleId)));
   });
 
   app.get('/api/applications', requireRole('dev'), (req, res) => {
@@ -513,10 +530,19 @@ export function createApp(
       .prepare(
         `SELECT a.*, r.title, r.apply_url, r.status AS role_status, s.name AS startup_name, s.domain, s.headcount
          FROM applications a JOIN roles r ON r.id = a.role_id JOIN startups s ON s.id = r.startup_id
-         WHERE a.dev_id = ? AND a.state != 'canceled' ORDER BY a.state = 'needs_you' DESC, a.updated_at DESC LIMIT 300`,
+         WHERE a.dev_id = ? AND a.state != 'canceled' AND (a.cleared = 0 OR a.state IN ('queued', 'running', 'needs_you', 'review'))
+         ORDER BY a.state = 'needs_you' DESC, a.updated_at DESC LIMIT 300`,
       )
       .all(req.user.id);
     res.json(rows.map((a) => ({ ...publicApplication(a), title: a.title, apply_url: a.apply_url, role_status: a.role_status, startup_name: a.startup_name, domain: a.domain, headcount: a.headcount })));
+  });
+
+  /** Clear the list: sent and finished applications are hidden but kept, so the same job is never applied to twice. */
+  app.post('/api/applications/clear', requireRole('dev'), (req, res) => {
+    const n = db
+      .prepare("UPDATE applications SET cleared = 1 WHERE dev_id = ? AND cleared = 0 AND state IN ('submitted', 'self_applied', 'failed', 'canceled')")
+      .run(req.user.id).changes;
+    res.json({ cleared: n });
   });
 
   app.get('/api/applications/:id/screenshot', requireRole('dev'), (req, res) => {

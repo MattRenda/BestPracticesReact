@@ -52,11 +52,11 @@ before(async () => {
   // An imported (listed) startup whose application form is the local mock
   const sid = db.prepare("INSERT INTO startups (name, website, domain, headcount, source, status) VALUES ('Acme', 'https://acme.example', 'acme.example', 8, 'yc', 'listed')").run().lastInsertRowid;
   for (const q of ['', '?captcha=1', '?extra=1', '?extra=1&b=1', '?invisible=1', '?office=1', '?captcha=2', '?wipe=1'])
-    db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', ?, 'Senior React Engineer', 'React and Node at Acme.', ?, 'React')").run(sid, `ashby:${q || 'main'}`, `${siteBase}/job${q}`);
-  db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', 'ashby:form', 'Senior Engineer', 'React and Node at Acme.', ?, 'React')").run(sid, `${siteBase}/ashby`);
-  db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', 'ashby:ppa', 'Senior Engineer', 'React and Node at Acme.', ?, 'React')").run(sid, `${siteBase}/ashby?ppa=1`);
+    db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', ?, ?, 'React and Node at Acme.', ?, 'React')").run(sid, `ashby:${q || 'main'}`, `Senior React Engineer${q ? ` ${q}` : ''}`, `${siteBase}/job${q}`);
+  db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', 'ashby:form', 'Senior Engineer (form)', 'React and Node at Acme.', ?, 'React')").run(sid, `${siteBase}/ashby`);
+  db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', 'ashby:ppa', 'Senior Engineer (ppa)', 'React and Node at Acme.', ?, 'React')").run(sid, `${siteBase}/ashby?ppa=1`);
   for (const q of ['chile', 'typeform', 'inline', 'date'])
-    db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', ?, 'Senior Engineer', 'React and Node at Acme.', ?, 'React')").run(sid, `ashby:${q}`, `${siteBase}/ashby?${q}=1`);
+    db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', ?, ?, 'React and Node at Acme.', ?, 'React')").run(sid, `ashby:${q}`, `Senior Engineer (${q})`, `${siteBase}/ashby?${q}=1`);
   db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, location, apply_url, skills) VALUES (?, 'ats', 'ashby:latam', 'Software Engineer - Latam', 'React and Node at Acme.', 'Remote', ?, 'React')").run(sid, `${siteBase}/ashby`);
 
   try {
@@ -439,4 +439,46 @@ test('a start date picker (Ashby, Twenty) gets a real date, as soon as possible,
   const [m, d, y] = s.start.split('/').map(Number);
   const days = (Date.UTC(y, m - 1, d) - Date.now()) / 86_400_000;
   assert.ok(days > -2 && days < 3, `as soon as possible (${s.start})`);
+});
+
+test('Clear list hides finished applications but keeps the record; a re-post of a job already applied to is never applied to again', async () => {
+  const dev = client();
+  await dev.signIn('clear@example.com');
+  await dev.req('PUT', '/profile', { ...PROFILE, name: 'Cle Ar', phone: '916-555-0111', work_authorized: 'yes', needs_sponsorship: 'no', us_citizen: 'yes' });
+  const uid = db.prepare("SELECT id FROM users WHERE email = 'clear@example.com'").get().id;
+  const sid = db.prepare("SELECT startup_id FROM roles WHERE id = ?").get(roleId('main')).startup_id;
+  // Applied to "Platform Engineer" at Acme; the company re-posts it as a new listing.
+  const first = db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', 'ashby:plat-1', 'Platform Engineer', 'React', ?, 'React')").run(sid, 'https://acme.example/p1').lastInsertRowid;
+  const repost = db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', 'ashby:plat-2', ' platform engineer ', 'React', ?, 'React')").run(sid, 'https://acme.example/p2').lastInsertRowid;
+  db.prepare("INSERT INTO applications (dev_id, role_id, state, submitted_at) VALUES (?, ?, 'submitted', datetime('now'))").run(uid, first);
+  db.prepare("INSERT INTO applications (dev_id, role_id, state, missing) VALUES (?, ?, 'needs_you', '[\"Why us?\"]')").run(uid, roleId('?extra=1'));
+
+  const deck = (await dev.req('GET', '/deck')).body;
+  assert.ok(!deck.some((r) => r.id === Number(repost)), 'the re-post is not in the deck');
+  const sw = (await dev.req('POST', `/deck/${repost}`, { liked: true })).body;
+  assert.equal(sw.application.state, 'canceled', 'a swipe on it anyway is not applied');
+  assert.match(sw.application.error, /Already applied/);
+
+  const before = (await dev.req('GET', '/applications')).body.length;
+  const r = (await dev.req('POST', '/applications/clear')).body;
+  assert.equal(r.cleared, 2, 'the sent one and the skipped re-post');
+  const after = (await dev.req('GET', '/applications')).body;
+  assert.ok(after.length < before);
+  assert.ok(after.some((a) => a.state === 'needs_you'), 'one waiting on them stays');
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM applications WHERE dev_id = ? AND role_id = ?").get(uid, first).n, 1, 'still on record');
+  db.prepare("UPDATE applications SET state = 'canceled' WHERE dev_id = ?").run(uid);
+});
+
+test('the same title in a different city is a different opening, not a re-post', async () => {
+  const dev = client();
+  await dev.signIn('cities@example.com');
+  await dev.req('PUT', '/profile', { ...PROFILE, name: 'Ci Ty', phone: '916-555-0112', work_authorized: 'yes', needs_sponsorship: 'no', us_citizen: 'yes' });
+  const uid = db.prepare("SELECT id FROM users WHERE email = 'cities@example.com'").get().id;
+  const sid = db.prepare('SELECT startup_id FROM roles WHERE id = ?').get(roleId('main')).startup_id;
+  const nyc = db.prepare("INSERT INTO roles (startup_id, source, external_id, title, location, description, apply_url, skills) VALUES (?, 'ats', 'ashby:se-nyc', 'Staff Engineer', 'New York, NY', 'React', ?, 'React')").run(sid, 'https://acme.example/nyc').lastInsertRowid;
+  const sf = db.prepare("INSERT INTO roles (startup_id, source, external_id, title, location, description, apply_url, skills) VALUES (?, 'ats', 'ashby:se-sf', 'Staff Engineer', 'San Francisco, CA', 'React', ?, 'React')").run(sid, 'https://acme.example/sf').lastInsertRowid;
+  db.prepare("INSERT INTO applications (dev_id, role_id, state) VALUES (?, ?, 'submitted')").run(uid, nyc);
+  const sw = (await dev.req('POST', `/deck/${sf}`, { liked: true })).body;
+  assert.equal(sw.application.state, 'queued');
+  db.prepare("UPDATE applications SET state = 'canceled' WHERE dev_id = ?").run(uid);
 });
