@@ -55,7 +55,7 @@ before(async () => {
     db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', ?, 'Senior React Engineer', 'React and Node at Acme.', ?, 'React')").run(sid, `ashby:${q || 'main'}`, `${siteBase}/job${q}`);
   db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', 'ashby:form', 'Senior Engineer', 'React and Node at Acme.', ?, 'React')").run(sid, `${siteBase}/ashby`);
   db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', 'ashby:ppa', 'Senior Engineer', 'React and Node at Acme.', ?, 'React')").run(sid, `${siteBase}/ashby?ppa=1`);
-  for (const q of ['chile', 'typeform', 'inline'])
+  for (const q of ['chile', 'typeform', 'inline', 'date'])
     db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', ?, 'Senior Engineer', 'React and Node at Acme.', ?, 'React')").run(sid, `ashby:${q}`, `${siteBase}/ashby?${q}=1`);
   db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, location, apply_url, skills) VALUES (?, 'ats', 'ashby:latam', 'Software Engineer - Latam', 'React and Node at Acme.', 'Remote', ?, 'React')").run(sid, `${siteBase}/ashby`);
 
@@ -420,4 +420,21 @@ test('“It went through”: a failed application the site actually confirmed ca
   const other = client();
   await other.signIn('someone-else@example.com');
   assert.notEqual((await other.req('POST', `/applications/${id}/sent`)).status, 204, 'not someone else’s');
+});
+
+test('a start date picker (Ashby, Twenty) gets a real date, as soon as possible, instead of a word it clears', async (t) => {
+  if (!browserOk) return t.skip('no browser available');
+  const dev = client();
+  await dev.signIn('datepick@example.com');
+  await dev.req('PUT', '/profile', { ...PROFILE, name: 'Da Te', phone: '916-555-0110', work_authorized: 'yes', needs_sponsorship: 'no', us_citizen: 'yes' });
+  await dev.req('POST', `/deck/${roleId('date')}`, { liked: true });
+  const mine = () => db.prepare("SELECT a.* FROM applications a JOIN users u ON u.id = a.dev_id WHERE u.email = 'datepick@example.com'").get();
+  for (let i = 0; i < 6 && ['queued', 'running'].includes(mine()?.state); i++) await applier.tick();
+  const a = mine();
+  assert.equal(a.state, 'submitted', `${a.state}: ${a.error} ${a.missing}`);
+  const s = submissions.findLast((x) => /^\d{2}\/\d{2}\/\d{4}$/.test(x.start || ''));
+  assert.ok(s, 'a MM/DD/YYYY start date was sent');
+  const [m, d, y] = s.start.split('/').map(Number);
+  const days = (Date.UTC(y, m - 1, d) - Date.now()) / 86_400_000;
+  assert.ok(days > -2 && days < 3, `as soon as possible (${s.start})`);
 });

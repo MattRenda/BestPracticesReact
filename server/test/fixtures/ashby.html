@@ -41,7 +41,12 @@
         </div>
       </div>
 
-      <fieldset class="_container_1258i_28 _fieldEntry_1e3gg_28 ashby-application-form-input-radio-group">
+      <!-- ?date=1: the start question as Ashby's date picker (Twenty): only MM/DD/YYYY sticks, words are cleared. -->
+      <div id="date-block" class="_fieldEntry_1e3gg_28 ashby-application-form-field-entry">
+        <label class="_heading_f7cvd_52 _required_f7cvd_91 ashby-application-form-question-title" for="startdate">When can you start a new role?</label>
+        <div class="react-datepicker-wrapper"><div class="react-datepicker__input-container"><input type="text" id="startdate" placeholder="Pick date..." class="_input_gc9ve_28 ashby-application-form-input-date" required /></div></div>
+      </div>
+      <fieldset id="start-radios" class="_container_1258i_28 _fieldEntry_1e3gg_28 ashby-application-form-input-radio-group">
         <label class="_heading_f7cvd_52 _required_f7cvd_91 _label_1e3gg_42 ashby-application-form-question-title" for="start">When can you start a new role?</label>
         <div class="ashby-application-form-input-radio-group-option"><span><input type="radio" id="start-0" name="start" value="Immediately" /></span><label for="start-0">Immediately</label></div>
         <div class="ashby-application-form-input-radio-group-option"><span><input type="radio" id="start-1" name="start" value="Within 2 weeks" /></span><label for="start-1">Within 2 weeks</label></div>
@@ -81,6 +86,10 @@
     </form>
     <script>
       if (!/[?&]ppa=1/.test(location.search)) document.getElementById('ppa-block').remove();
+      if (/[?&]date=1/.test(location.search)) document.getElementById('start-radios').remove();
+      else document.getElementById('date-block').remove();
+      const sd = document.getElementById('startdate');
+      sd?.addEventListener('blur', () => { if (!/^\d{2}\/\d{2}\/\d{4}$/.test(sd.value)) sd.value = ''; });
       if (!/[?&]chile=1/.test(location.search)) document.getElementById('chile-note').remove();
       if (!/[?&]typeform=1/.test(location.search)) document.getElementById('typeform-block').remove();
       // Like Ashby's React handlers: a Yes/No click records the choice and never submits the form.
@@ -118,7 +127,7 @@
           email: document.getElementById('_systemfield_email').value,
           onsite: yn('onsite'),
           sponsor: yn('sponsor'),
-          start: document.querySelector('input[name="start"]:checked')?.value || '',
+          start: document.querySelector('input[name="start"]:checked')?.value || document.getElementById('startdate')?.value || '',
           location: chosenPlace,
           ppa: document.getElementById('ppa')?.value ?? null,
           referrerEmail: document.getElementById('refmail')?.value ?? null,

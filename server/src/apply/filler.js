@@ -192,6 +192,16 @@
     return true;
   }
 
+  // Date pickers that look like text boxes (Ashby's react-datepicker: "Pick date..."). Typing words like
+  // "Immediately" into one gets cleared, so they get a real date in the format they read.
+  const isDateLike = (el) =>
+    el.type === 'date' || /\bdate\b|datepicker|date-input/i.test(String(el.className)) || !!el.closest('.react-datepicker-wrapper, [class*="datepicker"], [class*="date-picker"]') || /pick (a )?date|mm\s*\/\s*dd|dd\s*\/\s*mm|yyyy/i.test(el.placeholder || '');
+  function dateFor(el, iso) {
+    if (el.type === 'date') return iso;
+    const [y, m, d] = iso.split('-');
+    return /dd\s*[\/.-]\s*mm/i.test(el.placeholder || '') ? `${d}/${m}/${y}` : `${m}/${d}/${y}`;
+  }
+
   // A question that's really "go fill out our other form": a link to Typeform, Google Forms and the like.
   const OUTSIDE_FORM = /https?:\/\/(?:[\w-]+\.)?(?:typeform\.com|forms\.gle|docs\.google\.com\/forms|jotform\.com|form\.jotform\.com|tally\.so|airtable\.com\/(?:shr|app)\w*|forms\.office\.com|surveymonkey\.com)[^\s"'<>)]*/i;
   const outsideForm = (el, question) => (question.match(OUTSIDE_FORM) || textOf(entryOf(el)).match(OUTSIDE_FORM) || [])[0] || '';
@@ -286,6 +296,16 @@
       }
 
       if (el.value) continue;
+
+      if (isDateLike(el)) {
+        // A start date: as soon as possible (or the notice period they set). Any other date is theirs to give.
+        if (/start|availab|earliest|join|begin/.test(q) && profile.startDate) {
+          el.focus();
+          fill(el, dateFor(el, profile.startDate));
+          el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); // close the calendar
+        } else if (isRequired(el)) out.missing.push(question);
+        continue;
+      }
 
       // "Complete this other form": nothing HireMe can answer here; the developer is told what's wanted.
       const elsewhere = outsideForm(el, question);
