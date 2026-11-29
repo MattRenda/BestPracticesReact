@@ -724,8 +724,15 @@ export function createApplier(
   /** The answer and who wrote it: 'ai' (the language model) or 'rules' (HireMe's rules and the profile). */
   async function answerWithSource(profile, job, question, options = [], short = true) {
     const rules = () => ({ text: autoAnswer({ question, options, short, profile, defaults: formDefaults(profile), job }) || '', by: 'rules' });
-    if (FACTUAL.test(question)) return rules();
-    const ai = await draftAnswer(env, { ...profile, facts: factsFor(profile) }, profile.email, job, question, short, options);
+    const draft = () => draftAnswer(env, { ...profile, facts: factsFor(profile) }, profile.email, job, question, short, options);
+    // Facts: HireMe's rules from the profile first; when they have nothing, the model answers from the profile too.
+    if (FACTUAL.test(question)) {
+      const r = rules();
+      if (r.text) return r;
+      const ai = await draft();
+      return ai ? { text: ai, by: 'ai' } : r;
+    }
+    const ai = await draft();
     return ai ? { text: ai, by: 'ai' } : rules();
   }
 

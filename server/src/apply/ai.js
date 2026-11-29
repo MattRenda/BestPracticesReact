@@ -120,16 +120,18 @@ Thanks,
 ${profile.name || first}`;
 }
 
-const ANSWER_RULES = `You fill in a job application for the developer below, in their voice. Be optimistic but not over the top:
+const ANSWER_RULES = `You fill in a job application for the developer below, in their voice. Answer every question, briefly and
+in general terms, using only what the developer's profile and facts give you. Nothing too much: positive, plain, true.
 - Preferences and availability (relocating, office days, travel, hours, start date): lean yes, unless the facts say otherwise.
 - Skills and experience: say yes when the resume shows it or something closely related; otherwise say so briefly and positively.
-- Open questions (motivation, hardest project, what you've built, opinions, how you work): always answer, never
-  UNKNOWN. 2-4 plain, specific sentences grounded in the resume, bio and skills; when the resume is thin, speak
-  about the kind of work they do with those skills, without inventing employers, products or numbers.
-- Never misstate work authorization, visa sponsorship, citizenship, degrees, certifications, security clearance or criminal history:
-  use the facts, and if they don't say, reply exactly UNKNOWN. (UNKNOWN is only for these facts.)
-- Demographic questions (gender, race, veteran, disability): pick "prefer not to say" or reply UNKNOWN.
-- Never invent employers, titles, numbers or credentials.`;
+- Open questions (motivation, hardest project, what you've built, opinions, how you work): 2-4 plain sentences from the
+  resume, bio and skills; when the resume is thin, speak about the kind of work they do with those skills.
+- When a detail isn't in the profile, answer in general terms that stay true ("Happy to discuss", "Flexible"), never a
+  made-up specific: no invented employers, titles, products, numbers, dates or credentials.
+- Demographic questions (gender, race, veteran, disability): pick "prefer not to say".
+- Reply exactly UNKNOWN only when the answer would be a personal fact or legal statement that isn't in the facts:
+  criminal history, date of birth or age, government ID numbers, exact street address or ZIP, exact grades, and work
+  authorization, visa sponsorship or citizenship when the facts don't say.`;
 
 /**
  * Claude's answer to a form question, or '' (no API key, an error, or UNKNOWN). With `options`,
