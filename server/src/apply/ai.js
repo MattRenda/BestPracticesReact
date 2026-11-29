@@ -229,11 +229,19 @@ export async function enhanceAnswer(env, profile, email, question, answer) {
 /**
  * Vision: which tiles of a reCAPTCHA image grid match the challenge prompt.
  * Returns 0-based indices (row-major), or null if the model isn't available / fails.
- * Uses ANTHROPIC_CAPTCHA_MODEL, else Sonnet — image grids need more than Haiku.
+ * Uses ANTHROPIC_CAPTCHA_MODEL, else ANTHROPIC_MODEL, else claude-sonnet-5-5.
  */
 export async function pickCaptchaTiles(env, { imageBase64, promptText, gridSize = 3 }) {
-  if (!env.ANTHROPIC_API_KEY || !imageBase64) return null;
+  if (!env.ANTHROPIC_API_KEY) {
+    console.warn('[captcha] pickCaptchaTiles: no ANTHROPIC_API_KEY');
+    return null;
+  }
+  if (!imageBase64) {
+    console.warn('[captcha] pickCaptchaTiles: empty image');
+    return null;
+  }
   const n = gridSize * gridSize;
+  const model = env.ANTHROPIC_CAPTCHA_MODEL || env.ANTHROPIC_MODEL || 'claude-sonnet-5-5';
   const system =
     'You solve reCAPTCHA image challenges. Reply with ONLY a JSON array of 0-based tile indices that match the instruction. ' +
     'Tiles are numbered left-to-right, top-to-bottom starting at 0. Example for a 3x3: [0,4,8]. ' +
@@ -250,18 +258,26 @@ export async function pickCaptchaTiles(env, { imageBase64, promptText, gridSize 
         { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: imageBase64 } },
         { type: 'text', text: userText },
       ],
-      128,
-      {
-        model: env.ANTHROPIC_CAPTCHA_MODEL || env.ANTHROPIC_MODEL || 'claude-sonnet-4-5-20250929',
-        timeoutMs: 60_000,
-      },
+      256,
+      { model, timeoutMs: 60_000 },
     );
-    const m = String(text || '').match(/\[[\d,\s]*\]/);
-    if (!m) return null;
-    const idxs = JSON.parse(m[0]).filter((i) => Number.isInteger(i) && i >= 0 && i < n);
+    const raw = String(text || '').trim();
+    // Accept plain [0,1,2], or fenced ```json ... ```, or "tiles": [0,1]
+    const m =
+      raw.match(/\[[\s\d,]*\]/) ||
+      raw.match(/```(?:json)?\s*(\[[\s\d,]*\])/i) ||
+      raw.match(/tiles?\s*[:=]\s*(\[[\s\d,]*\])/i);
+    const arrStr = m && (m[1] || m[0]);
+    if (!arrStr) {
+      console.warn(`[captcha] pickCaptchaTiles: unparseable reply from ${model}: ${raw.slice(0, 200)}`);
+      return null;
+    }
+    const idxs = JSON.parse(arrStr).filter((i) => Number.isInteger(i) && i >= 0 && i < n);
+    console.info(`[captcha] pickCaptchaTiles: ${model} → [${idxs.join(', ')}] for "${String(promptText || '').slice(0, 60)}"`);
     return [...new Set(idxs)];
   } catch (e) {
-    logModelError(e);
+    // Always log captcha failures (logModelError is rate-limited and hides the real reason).
+    console.warn(`[captcha] pickCaptchaTiles failed (${model}): ${String(e.message || e).slice(0, 300)}`);
     return null;
   }
 }

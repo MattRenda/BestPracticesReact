@@ -357,7 +357,7 @@ export function createApplier(
       gridSize,
     });
     if (!picks) {
-      log.warn?.(`[captcha] no tile picks for: ${(promptText || '').slice(0, 80)}`);
+      log.warn?.(`[captcha] no tile picks for: "${(promptText || '').slice(0, 80)}" (grid ${gridSize}x${gridSize}, tiles=${tileCount}, shot=${shotBuf?.length || 0}b) — see prior [captcha] pickCaptchaTiles log`);
       return false;
     }
     if (!picks.length) {
