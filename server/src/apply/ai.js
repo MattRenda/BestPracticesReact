@@ -203,6 +203,62 @@ export async function draftAnswer(env, profile, email, job, question, short, opt
   }
 }
 
+const RESUME_RULES = `You tailor a developer's resume to one job. You get their resume in a light markdown format
+(# name, a contact line, ## sections, ### one line per job or school, - bullets) and the job post. Return the same format.
+- Use only what is in their resume. Never add an employer, title, date, school, degree, skill, tool, number or result.
+- Keep every ### line exactly as written, in the same order, and keep the # name and contact line exactly as written.
+- Rewrite the Summary (2-3 sentences) so it speaks to this role, using only facts from the resume.
+- Under each job, put the bullets most relevant to this role first; you may tighten a bullet's wording, or use the
+  post's words for something the bullet already says, but never change what it claims. Keep every bullet.
+- Skills: list the same skills, the ones this role asks for first.
+- No preamble, no notes, no markdown fences: only the resume.`;
+
+const resumeWords = (t) => String(t || '').toLowerCase().match(/[a-z][a-z0-9+#.]*|\d[\d,.%$kmb+]*/g) || [];
+/**
+ * Checks a tailored resume against the original: same name, contact line and ### lines in the same order, every
+ * skill kept and none added, and no number in it that wasn't in the original. Anything else and the original goes.
+ */
+export function tailoredResumeOk(original, tailored) {
+  const lines = (md) => String(md).split('\n').map((l) => l.trim()).filter(Boolean);
+  const a = lines(original);
+  const b = lines(tailored);
+  if (a[0] !== b[0] || a[1] !== b[1]) return false;
+  const heads = (l) => l.filter((x) => x.startsWith('### '));
+  if (heads(a).join('\n') !== heads(b).join('\n')) return false;
+  const section = (l, name) => {
+    const i = l.findIndex((x) => x.toLowerCase() === `## ${name}`);
+    if (i < 0) return '';
+    const end = l.findIndex((x, j) => j > i && x.startsWith('## '));
+    return l.slice(i + 1, end < 0 ? undefined : end).join(' ');
+  };
+  const skillSet = (t) => new Set(t.split(/[,;]/).map((x) => x.trim().toLowerCase()).filter(Boolean));
+  const sa = skillSet(section(a, 'skills'));
+  const sb = skillSet(section(b, 'skills'));
+  if (sa.size !== sb.size || [...sa].some((x) => !sb.has(x))) return false;
+  const bulletCount = (l) => l.filter((x) => x.startsWith('- ')).length;
+  if (bulletCount(b) < bulletCount(a)) return false;
+  const nums = (t) => resumeWords(t).filter((w) => /^\d/.test(w));
+  const known = new Set(nums(original));
+  return nums(tailored).every((n) => known.has(n));
+}
+
+/**
+ * The developer's resume (light markdown, see profileResume) tailored to one job, or the original when no model
+ * is set up, the call fails, or the result changes a fact (see tailoredResumeOk).
+ */
+export async function tailorResume(env, md, job) {
+  if (!aiEnabled(env) || !String(md).trim()) return { md, tailored: false };
+  try {
+    const t = (await callModel(env, RESUME_RULES, `Resume:\n${md}\n\n${jobBlock(job)}\n\nThe tailored resume:`, 1800))
+      .replace(/^```\w*\n?|\n?```$/g, '')
+      .trim();
+    return tailoredResumeOk(md, t) ? { md: t, tailored: true } : { md, tailored: false };
+  } catch (e) {
+    logModelError(e);
+    return { md, tailored: false };
+  }
+}
+
 /**
  * The developer's own short answer to an open question, written up into 2-4 sentences in their voice: their
  * meaning and facts, plus only what the profile backs up. Facts, yes/no answers and answers that are already

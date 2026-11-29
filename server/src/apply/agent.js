@@ -9,7 +9,7 @@ import { languageOf, LANGUAGE_NAMES } from '../lang.js';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkModel, coverNote, draftAnswer, FACTUAL, pickCaptchaTiles } from './ai.js';
+import { checkModel, coverNote, draftAnswer, FACTUAL, pickCaptchaTiles, tailorResume } from './ai.js';
 import { letterHtml, profileResume, resumeHtml } from './resume.js';
 import { autoAnswer } from './answers.js';
 import { regionLimit, livesInRegion, regionName } from '../regions.js';
@@ -237,7 +237,16 @@ export function createApplier(
   }
   const fileBase = (p) => String(p.name || 'Applicant').trim().replace(/\s+/g, '_').replace(/[^\w-]/g, '');
 
-  async function resumeFor(p) {
+  /**
+   * The resume to attach. For a job, and unless the developer turned it off, one tailored to that job from their
+   * profile (only reordered and re-emphasized; see tailorResume). Otherwise, or if tailoring isn't possible, the
+   * PDF they uploaded, else one built from the profile. `tailored` says which.
+   */
+  async function resumeFor(p, job = null) {
+    if (job && p.tailor_resume !== 0) {
+      const { md, tailored } = await tailorResume(env, profileResume(p, p.email), job);
+      if (tailored) return { name: `${fileBase(p)}_Resume.pdf`, type: 'application/pdf', buffer: await renderPdf(resumeHtml(md)), tailored: true };
+    }
     if (p.resume_file) {
       try {
         return { name: p.resume_name || `${fileBase(p)}_Resume.pdf`, type: 'application/pdf', buffer: readFileSync(path.join(resumesDir, p.resume_file)) };
@@ -599,7 +608,8 @@ export function createApplier(
    */
   async function applyTo({ url, profile, job, practice = false, roleId = null, human = null }) {
     const answers = [];
-    const resume = await resumeFor(profile);
+    const resume = await resumeFor(profile, job);
+    if (resume.tailored) answers.push({ question: 'Resume', answer: `Tailored to ${job.title} at ${job.company}`, source: 'ai' });
     const note = await coverNote(env, profile, profile.email, job);
     const letter = { name: `${fileBase(profile)}_Cover_Letter.pdf`, type: 'application/pdf', buffer: await renderPdf(letterHtml(note)) };
     const fp = { ...fillerProfile(profile), resumeFile: toPayload(resume), coverLetterFile: toPayload(letter), documents: documentsFor(profile) };
@@ -938,7 +948,7 @@ export function createApplier(
       board: startup.ats_api_board,
       externalId: role.external_id,
       profile,
-      resume: await resumeFor(profile),
+      resume: await resumeFor(profile, job),
       note,
       answer,
     });
@@ -961,7 +971,8 @@ export function createApplier(
     const note = await coverNote(env, profile, profile.email, job);
     const answers = [{ question: 'Sent by email to', answer: role.apply_email, source: 'email' }];
     if (profile.review_first && !app.approved) return { state: 'review', coverNote: note, answers };
-    const resume = await resumeFor(profile);
+    const resume = await resumeFor(profile, job);
+    if (resume.tailored) answers.push({ question: 'Resume', answer: `Tailored to ${job.title} at ${job.company}`, source: 'ai' });
     const links = [['LinkedIn', profile.links?.linkedin], ['GitHub', profile.links?.github], ['Portfolio', profile.links?.portfolio]].filter(([, u]) => u);
     const text = [
       `Hi ${startup.name} team,`,

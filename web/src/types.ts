@@ -47,6 +47,7 @@ export interface DevProfile {
   form_defaults?: { salary: string; notice: string; startDate: string; relocate: 'yes' | 'no'; onsite: 'yes' | 'no' }
   /** Fill each application, then wait for the developer to send it. */
   review_first?: boolean
+  tailor_resume?: boolean
   applyMissing?: ApplyField[]
   /** After saving: startups HireMe started applying to because the profile became ready. */
   sent?: string[]

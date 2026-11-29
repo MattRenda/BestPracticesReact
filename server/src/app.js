@@ -123,6 +123,7 @@ export function createApp(
           visible: !!p.visible,
           auto_apply: undefined,
           review_first: !!p.review_first,
+          tailor_resume: p.tailor_resume !== 0,
           saved_answers: parse(p.saved_answers, []),
           documents: parse(p.documents, []).map(({ kind, name }) => ({ kind, name })),
           resume_file: undefined,
@@ -286,6 +287,7 @@ export function createApp(
       form_relocate: oneOf(b.form_relocate, ['yes', 'no'], ''),
       form_onsite: oneOf(b.form_onsite, ['yes', 'no'], ''),
       review_first: b.review_first ? 1 : 0,
+      tailor_resume: b.tailor_resume === false ? 0 : 1,
       saved_answers: JSON.stringify(
         (Array.isArray(b.saved_answers) ? b.saved_answers : [])
           .map((a) => ({ question: str(a?.question, 300), answer: str(a?.answer, 2000) }))
@@ -295,14 +297,14 @@ export function createApp(
     };
     db.prepare(
       `INSERT INTO dev_profiles (user_id, name, headline, location, work_pref, years, skills, bio, experience, links, salary_min, visible,
-         phone, work_authorized, needs_sponsorship, us_citizen, auto_apply, saved_answers, form_salary, form_notice, form_relocate, form_onsite, review_first)
+         phone, work_authorized, needs_sponsorship, us_citizen, auto_apply, saved_answers, form_salary, form_notice, form_relocate, form_onsite, review_first, tailor_resume)
        VALUES (@user_id, @name, @headline, @location, @work_pref, @years, @skills, @bio, @experience, @links, @salary_min, @visible,
-         @phone, @work_authorized, @needs_sponsorship, @us_citizen, @auto_apply, @saved_answers, @form_salary, @form_notice, @form_relocate, @form_onsite, @review_first)
+         @phone, @work_authorized, @needs_sponsorship, @us_citizen, @auto_apply, @saved_answers, @form_salary, @form_notice, @form_relocate, @form_onsite, @review_first, @tailor_resume)
        ON CONFLICT (user_id) DO UPDATE SET name=@name, headline=@headline, location=@location, work_pref=@work_pref, years=@years,
          skills=@skills, bio=@bio, experience=@experience, links=@links, salary_min=@salary_min, visible=@visible,
          phone=@phone, work_authorized=@work_authorized, needs_sponsorship=@needs_sponsorship, us_citizen=@us_citizen, auto_apply=@auto_apply,
          saved_answers=@saved_answers, form_salary=@form_salary, form_notice=@form_notice, form_relocate=@form_relocate,
-         form_onsite=@form_onsite, review_first=@review_first, updated_at=datetime('now')`,
+         form_onsite=@form_onsite, review_first=@review_first, tailor_resume=@tailor_resume, updated_at=datetime('now')`,
     ).run({ user_id: req.user.id, ...p });
     const saved = getProfile(req.user.id);
     // Right swipes that were waiting on missing details go out now that they're filled in.
