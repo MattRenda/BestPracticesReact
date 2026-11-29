@@ -133,7 +133,8 @@ function stealthInit() {
   spoofGl(window.WebGL2RenderingContext?.prototype);
 }
 
-export const humanCheckable = (a) => a?.state === 'failed' && /bot check|CAPTCHA|human/i.test(a.error || '');
+/** CAPTCHAs are fully automated; never route the developer into a live human-check session. */
+export const humanCheckable = (_a) => false;
 
 export function createApplier(
   db,
@@ -267,8 +268,8 @@ export function createApplier(
    * v3/Enterprise size=invisible, which Ashby uses on every form) and off-screen challenge
    * frames are ignored by hasCaptcha and never reach here.
    */
-  const CHECK_UNSOLVED = 'Bot check didn’t clear automatically';
-  const CHECK_BLOCKED_SUBMIT = 'Bot check blocked submit';
+  const CHECK_UNSOLVED = 'Automated verification didn’t clear in time';
+  const CHECK_BLOCKED_SUBMIT = 'Automated verification blocked submit';
 
   async function checkPassed(page) {
     for (const f of page.frames()) {
@@ -426,6 +427,44 @@ export function createApplier(
   }
 
   /**
+   * Click Submit reliably: scroll into view, wait until actionable, clear a blocking
+   * verification if needed, then click with a longer timeout. Falls back to force-click.
+   */
+  async function clickSubmit(page, { timeoutMs = 15_000 } = {}) {
+    let submit = await findSubmit(page);
+    if (!submit) return false;
+    try {
+      await submit.scrollIntoViewIfNeeded().catch(() => {});
+    } catch {
+      /* ignore */
+    }
+    // Verification overlay often intercepts pointer events — clear it first.
+    if ((await hasCaptcha(page)) && !(await checkPassed(page))) {
+      await autoSolveCaptcha(page, { timeoutMs: Math.min(timeoutMs, 60_000) });
+      submit = (await findSubmit(page)) || submit;
+    }
+    try {
+      await submit.click({ timeout: timeoutMs });
+      return true;
+    } catch (e) {
+      const msg = String(e?.message || e);
+      if (!/Timeout/i.test(msg)) throw e;
+      // Overlay or disabled button: try solving again, then force-click.
+      if ((await hasCaptcha(page)) && !(await checkPassed(page))) {
+        await autoSolveCaptcha(page, { timeoutMs: Math.min(timeoutMs, 60_000) });
+        submit = (await findSubmit(page)) || submit;
+      }
+      try {
+        await submit.click({ timeout: timeoutMs });
+        return true;
+      } catch {
+        await submit.click({ timeout: 5_000, force: true }).catch(() => {});
+        return true;
+      }
+    }
+  }
+
+  /**
    * Fills (and unless practicing, submits) one application.
    * @returns {{state:'submitted'|'needs_you'|'failed'|'practiced', error, missing:string[], answers:object[], fieldsFilled, screenshot:Buffer|null}}
    */
@@ -531,7 +570,7 @@ export function createApplier(
       if (outside.length) return await done('needs_you', `They want a separate form filled out too: ${outside[0]}. Fill it in, then paste that form’s link here and HireMe sends the application`, uniq, filled);
       if (uniq.length) return await done('needs_you', `${uniq.length === 1 ? 'A question' : `${uniq.length} questions`} only you can answer`, uniq, filled);
       if ((await hasCaptcha(page)) && !(await checkPassed(page))) {
-        human?.status('Solving bot check…');
+        human?.status('Solving verification…');
         if (!(await autoSolveCaptcha(page))) return await done('failed', CHECK_UNSOLVED, [], filled);
       }
       if (practice) return await done('practiced', 'Filled but not submitted (test)', [], filled);
@@ -544,7 +583,7 @@ export function createApplier(
       }
       const startUrl = page.url();
       human?.status('Sending…');
-      await submit.click({ timeout: 5000 });
+      if (!(await clickSubmit(page))) return await done('failed', 'Didn’t go through: HireMe couldn’t click Submit', [], filled);
       pressedSubmit = true;
       let checked = false;
       for (let waited = 0; waited < 25_000; waited += 1000) {
@@ -555,7 +594,7 @@ export function createApplier(
           // Challenge appeared after submit — solve automatically once, then retry submit if still on the form.
           if (checked) return await done('failed', CHECK_BLOCKED_SUBMIT, [], filled);
           checked = true;
-          human?.status('Solving bot check…');
+          human?.status('Solving verification…');
           if (!(await autoSolveCaptcha(page))) return await done('failed', CHECK_UNSOLVED, [], filled);
           human?.status('Sending…');
           // Most sites send the form once the check passes; if it's still on the form (and some fields were
@@ -563,7 +602,7 @@ export function createApplier(
           await sleep(1500);
           if (page.url() === startUrl && !SUCCESS.test(await pageText(page))) {
             if (await emptyRequired(page)) await fillAll();
-            await (await findSubmit(page))?.click({ timeout: 5000 }).catch(() => {});
+            await clickSubmit(page).catch(() => {});
           }
           waited = 0;
           continue;
