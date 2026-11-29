@@ -1,7 +1,7 @@
 import { HumanCheck } from '../components/HumanCheck'
 import { useCallback, useEffect, useState } from 'react'
 import { api, uploadDocumentFile } from '../api'
-import type { Application } from '../types'
+import type { Application, ApplyLimit } from '../types'
 import { Sheet, Toast } from '../components/ui'
 import { ago, useToast } from '../lib'
 
@@ -9,10 +9,12 @@ import { ago, useToast } from '../lib'
 export function Applications({ onChange }: { onChange: () => void }) {
   const [apps, setApps] = useState<Application[] | null>(null)
   const [openApp, setOpenApp] = useState<Application | null>(null)
+  const [limit, setLimit] = useState<ApplyLimit | null>(null)
   const [toast, setToast] = useToast()
 
   const load = useCallback(() => {
     api.applications().then(setApps, (e: Error) => setToast(e.message))
+    api.applicationLimit().then(setLimit, () => {})
   }, [setToast])
   useEffect(() => {
     load()
@@ -49,6 +51,8 @@ export function Applications({ onChange }: { onChange: () => void }) {
           </p>
         )}
       </header>
+
+      {limit?.nextAt && limit.queued > 0 && <LimitTimer limit={limit} onOver={load} />}
 
       {apps === null ? (
         <p className="muted">Loading…</p>
@@ -124,6 +128,44 @@ export function Applications({ onChange }: { onChange: () => void }) {
       />
       <Toast msg={toast} />
     </section>
+  )
+}
+
+const pad = (n: number) => String(n).padStart(2, '0')
+/** "2h 05m", "14m 09s", "45s": how long until a time. */
+function untilText(ms: number) {
+  const s = Math.max(0, Math.ceil(ms / 1000))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  if (h) return `${h}h ${pad(m)}m`
+  if (m) return `${m}m ${pad(s % 60)}s`
+  return `${s}s`
+}
+
+/** The daily limit is reached: when the next queued application can go out, counting down. */
+function LimitTimer({ limit, onOver }: { limit: ApplyLimit; onOver: () => void }) {
+  const at = new Date(limit.nextAt as string).getTime()
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [])
+  const left = at - now
+  useEffect(() => {
+    if (left <= 0) onOver()
+  }, [left <= 0]) // eslint-disable-line react-hooks/exhaustive-deps
+  const when = new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  return (
+    <p className="banner limit-timer" role="status">
+      <strong>Daily limit reached:</strong> {limit.used} of {limit.cap} sent in the last 24 hours.{' '}
+      {left > 0 ? (
+        <>
+          The next of your {limit.queued} queued application{limit.queued === 1 ? '' : 's'} goes out in <strong className="countdown">{untilText(left)}</strong> (around {when}).
+        </>
+      ) : (
+        <>Sending the next one now.</>
+      )}
+    </p>
   )
 }
 

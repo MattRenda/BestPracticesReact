@@ -798,6 +798,32 @@ export function createApplier(
     return db.prepare('SELECT * FROM applications WHERE dev_id = ? AND role_id = ?').get(devId, roleId);
   }
 
+  const sqlTime = (t) => new Date(`${String(t).replace(' ', 'T')}Z`);
+  /**
+   * Where a developer stands against the daily limit: sent in the last 24 hours, how many are queued, and when
+   * (once the limit is reached) the next one can go out — when the oldest send that counts turns 24 hours old.
+   */
+  function limitFor(devId) {
+    const counted = db
+      .prepare("SELECT updated_at FROM applications WHERE dev_id = ? AND state IN ('submitted', 'running') AND updated_at > datetime('now', '-1 day') ORDER BY updated_at")
+      .all(devId);
+    const queued = db.prepare("SELECT COUNT(*) n FROM applications WHERE dev_id = ? AND state = 'queued'").get(devId).n;
+    const used = counted.length;
+    const nextAt = used >= dailyCap ? new Date(sqlTime(counted[used - dailyCap].updated_at).getTime() + 86_400_000).toISOString() : null;
+    return { cap: dailyCap, used, queued, nextAt };
+  }
+  // Say once (per wait) in the logs when someone's queue is held by the limit, so a quiet log isn't a mystery.
+  const cappedLogged = new Map();
+  function noteCapped() {
+    for (const { dev_id } of db.prepare("SELECT DISTINCT dev_id FROM applications WHERE state = 'queued'").all()) {
+      const l = limitFor(dev_id);
+      if (!l.nextAt) continue;
+      if (cappedLogged.get(dev_id) === l.nextAt) continue;
+      cappedLogged.set(dev_id, l.nextAt);
+      log.info?.(`[apply] daily limit reached for developer #${dev_id} (${l.used}/${l.cap} in 24h, ${l.queued} queued); next one goes out at ${l.nextAt}`);
+    }
+  }
+
   function claimNext() {
     const app = db
       .prepare(
@@ -807,7 +833,10 @@ export function createApplier(
          ORDER BY a.updated_at LIMIT 1`,
       )
       .get(dailyCap);
-    if (!app) return null;
+    if (!app) {
+      noteCapped();
+      return null;
+    }
     const ok = db.prepare("UPDATE applications SET state = 'running', attempts = attempts + 1, updated_at = datetime('now') WHERE id = ? AND state = 'queued'").run(app.id).changes;
     return ok ? app : null;
   }
@@ -1015,6 +1044,7 @@ export function createApplier(
     enqueue,
     tick,
     applyTo,
+    limitFor,
     resumesDir,
     shotsDir,
     status: () => ({ ...state }),

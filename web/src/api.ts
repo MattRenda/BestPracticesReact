@@ -1,4 +1,4 @@
-import type { FoundAccount, FoundLinkedin, AdminQueue, ApplyMethod, Application, DevProfile, Hiring, HiringCompany, HiringRole, ImportRun, Me, RoleCard, SavedRole, Startup, SwipeResult } from './types'
+import type { FoundAccount, FoundLinkedin, AdminQueue, ApplyMethod, Application, ApplyLimit, DevProfile, Hiring, HiringCompany, HiringRole, ImportRun, Me, RoleCard, SavedRole, Startup, SwipeResult } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -45,6 +45,7 @@ export const api = {
     call<{ resume_name: string; parsed?: Partial<DevProfile>; unreadable?: boolean }>('POST', '/profile/resume', { name, data, parse }),
   deleteResume: () => call<void>('DELETE', '/profile/resume'),
   applications: () => call<Application[]>('GET', '/applications'),
+  applicationLimit: () => call<ApplyLimit>('GET', '/applications/limit'),
   apply: (roleId: number) => call<Application>('POST', '/applications', { roleId }),
   answerApplication: (id: number, answers: { question: string; answer: string }[]) => call<Application>('POST', `/applications/${id}/answers`, { answers }),
   retryApplication: (id: number) => call<Application>('POST', `/applications/${id}/retry`),

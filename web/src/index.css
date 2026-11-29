@@ -645,3 +645,4 @@ a { color: var(--moss); }
 /* Remove, under a row that hasn't been sent */
 .threads li:has(.row-remove) { position: relative; }
 .row-remove { position: absolute; right: 0; bottom: 14px; font-size: 0.9rem; }
+.limit-timer .countdown { font-variant-numeric: tabular-nums; }

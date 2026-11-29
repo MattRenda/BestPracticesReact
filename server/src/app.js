@@ -559,6 +559,9 @@ export function createApp(
     res.json(rows.map((a) => ({ ...publicApplication(a), title: a.title, apply_url: a.apply_url, role_status: a.role_status, startup_name: a.startup_name, domain: a.domain, headcount: a.headcount })));
   });
 
+  // The daily limit: how many went out in the last 24 hours, and when the next one can go once it's reached.
+  app.get('/api/applications/limit', requireRole('dev'), (req, res) => res.json(applier.limitFor(req.user.id)));
+
   /**
    * Clear the list of ones that didn't go through: hidden but kept, so the same job is never applied to twice.
    * Sent applications always stay (with when they went and what the form looked like).
