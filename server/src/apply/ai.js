@@ -1,7 +1,7 @@
 // Writing for applications. Uses a language model when one is set up: your own Ollama (OLLAMA_URL, e.g.
 // http://hireme-ollama.internal:11434, OLLAMA_MODEL) or Claude (ANTHROPIC_API_KEY); otherwise plain templates.
-// Claude only drafts open-ended answers and cover notes. Factual questions (work authorization,
-// sponsorship, salary, start date, demographics…) are never sent here — the developer answers those.
+// Drafts cover notes and form answers. Factual questions (work authorization, sponsorship, salary, start date,
+// demographics…) come here only when HireMe's own rules have no answer for them from the profile.
 
 const API_URL = 'https://api.anthropic.com/v1/messages';
 
@@ -120,6 +120,9 @@ Thanks,
 ${profile.name || first}`;
 }
 
+/** What goes in a text box when the answer is a personal fact the developer hasn't given. */
+export const NOT_AVAILABLE = 'Not available.';
+
 const ANSWER_RULES = `You fill in a job application for the developer below, in their voice. Answer every question, briefly and
 in general terms, using only what the developer's profile and facts give you. Nothing too much: positive, plain, true.
 - Preferences and availability (relocating, office days, travel, hours, start date): lean yes, unless the facts say otherwise.
@@ -129,28 +132,66 @@ in general terms, using only what the developer's profile and facts give you. No
 - When a detail isn't in the profile, answer in general terms that stay true ("Happy to discuss", "Flexible"), never a
   made-up specific: no invented employers, titles, products, numbers, dates or credentials.
 - Demographic questions (gender, race, veteran, disability): pick "prefer not to say".
-- Reply exactly UNKNOWN only when the answer would be a personal fact or legal statement that isn't in the facts:
-  criminal history, date of birth or age, government ID numbers, exact street address or ZIP, exact grades, and work
-  authorization, visa sponsorship or citizenship when the facts don't say.`;
+- Personal facts or legal statements that aren't in the facts (criminal history, date of birth or age, government ID
+  numbers, exact street address or ZIP, exact grades, GPA or class rank, work authorization, visa sponsorship or
+  citizenship): never guess. Reply exactly: ${NOT_AVAILABLE}
+- With a list of options, always reply with one of them word for word, the closest fit; for a personal fact that isn't
+  in the facts, pick a "prefer not to say"/"decline" option if there is one, else the closest fit.
+- Never reply UNKNOWN, "N/A", "I don't know" or anything that reads like a note to yourself: the form is read by a person.`;
+
+const normOpt = (t) =>
+  String(t || '')
+    .toLowerCase()
+    .replace(/^[\s\-*•"'“”]+|[\s"'“”.!,;:]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+const DECLINE_OPT = /decline|prefer not|don.?t wish|do not wish|not to (say|answer|disclose|self)|choose not/i;
+/** The option the model meant: exact, then yes/no, then a prefix or containment match either way. */
+export function matchOption(choices, reply) {
+  const w = normOpt(reply);
+  if (!w) return '';
+  const n = choices.map((c) => [c, normOpt(c)]);
+  const exact = n.find(([, t]) => t === w);
+  if (exact) return exact[0];
+  if (/^(unknown|not available|n\/?a)\b/.test(w)) return n.find(([c]) => DECLINE_OPT.test(c))?.[0] || '';
+  const yn = w.match(/^(yes|no)\b/)?.[1];
+  if (yn) return n.find(([, t]) => new RegExp(`^${yn}\\b`).test(t))?.[0] || '';
+  return (
+    n.find(([, t]) => t.startsWith(w) || w.startsWith(t))?.[0] ||
+    n.find(([, t]) => (w.length > 2 && t.includes(w)) || (t.length > 2 && w.includes(t)))?.[0] ||
+    ''
+  );
+}
+
+const ISO_DATE = /\b(\d{4})-(\d{2})-(\d{2})\b/;
 
 /**
- * Claude's answer to a form question, or '' (no API key, an error, or UNKNOWN). With `options`,
- * the reply is one of them, word for word.
+ * The model's answer to a form question, or '' (no model set up, or an error). With `options`, the reply is one
+ * of them, word for word. With `format: 'date'`, a YYYY-MM-DD date or ''. A personal fact the developer hasn't
+ * given comes back as "Not available." — never UNKNOWN.
  */
-export async function draftAnswer(env, profile, email, job, question, short, options = []) {
+export async function draftAnswer(env, profile, email, job, question, short, options = [], format = '') {
   if (!aiEnabled(env)) return '';
   try {
     const choices = options.filter((o) => o && !/^(select|choose|--|please)/i.test(o));
+    const ask = choices.length
+      ? `Choose one of these options and reply with it exactly:\n${choices.map((c) => `- ${c}`).join('\n')}`
+      : format === 'date'
+        ? `This is a date field. Reply with only the date as YYYY-MM-DD (from the facts or resume), or exactly ${NOT_AVAILABLE}`
+        : short
+          ? 'Answer in one short line (yes/no questions start with Yes or No).'
+          : 'Answer in 2-4 sentences.';
     const t = await callModel(
       env,
       `${ANSWER_RULES}\n\n${SYSTEM}`,
-      `${profileBlock(profile, email)}\n${profile.facts ? `\nFacts and form answers:\n${profile.facts}\n` : ''}\n${jobBlock(job)}\n\nApplication question: "${question}"\n\n${
-        choices.length ? `Choose one of these options and reply with it exactly:\n${choices.map((c) => `- ${c}`).join('\n')}` : short ? 'Answer in one short line (yes/no questions start with Yes or No).' : 'Answer in 2-4 sentences.'
-      }`,
-      short || choices.length ? 120 : 400,
+      `${profileBlock(profile, email)}\n${profile.facts ? `\nFacts and form answers:\n${profile.facts}\n` : ''}\n${jobBlock(job)}\n\nApplication question: "${question}"\n\n${ask}`,
+      short || choices.length || format ? 120 : 400,
     );
-    if (t === 'UNKNOWN' || /^unknown\b/i.test(t)) return '';
-    return choices.length ? choices.find((c) => c.toLowerCase() === t.toLowerCase().replace(/^- /, '')) || '' : t;
+    if (choices.length) return matchOption(choices, t);
+    if (format === 'date') return t.match(ISO_DATE)?.[0] || '';
+    // Older prompts (or a stubborn model) may still say UNKNOWN: a person reads this, so say it plainly.
+    if (/^\W*(unknown|n\/?a)\W*$/i.test(t)) return NOT_AVAILABLE;
+    return t;
   } catch (e) {
     logModelError(e);
     return '';

@@ -393,9 +393,35 @@ export function createApplier(
     }
     return [...new Set(msgs)];
   }
-  async function chooseCombo(frame, combo) {
-    if (!combo.want) return false;
+  async function chooseCombo(frame, combo, ask = null) {
     const input = frame.locator(`[data-hireme-id="${combo.id}"]`);
+    if (combo.want && (await pickCombo(frame, input, combo.want))) return true;
+    if (!ask) return false;
+    // Nothing matched what HireMe would say: open it, read the choices it offers, and pick one of those.
+    try {
+      await input.click({ timeout: 3000 });
+      await input.fill('').catch(() => {});
+      const options = frame.locator('[role="option"]').filter({ visible: true });
+      for (let waited = 0; waited < 3000 && !(await options.count()); waited += 250) await sleep(250);
+      const texts = (await options.allInnerTexts().catch(() => [])).map((t) => t.trim()).filter(Boolean).slice(0, 60);
+      if (!texts.length) {
+        await input.press('Escape').catch(() => {});
+        return false;
+      }
+      const want = await ask(combo.question, texts);
+      const i = want ? texts.indexOf(want) : -1;
+      if (i >= 0) {
+        await options.nth(i).click({ timeout: 3000 });
+        return true;
+      }
+      await input.press('Escape').catch(() => {});
+    } catch {
+      /* fall through */
+    }
+    return false;
+  }
+  async function pickCombo(frame, input, want) {
+    const combo = { want };
     const decline = combo.want === 'decline' || DECLINE.test(combo.want);
     const yesNo = combo.want.match(/^(yes|no)\b/i)?.[1];
     const typed = decline ? '' : yesNo || combo.want.slice(0, 40);
@@ -506,7 +532,7 @@ export function createApplier(
       }
       // Claude when there's a key, then HireMe's own rules: optimistic, grounded in the resume.
       const options = Array.isArray(payload.options) ? payload.options.map(String).slice(0, 60) : [];
-      const { text: drafted, by } = await answerWithSource(profile, job, payload.question, options, payload.short);
+      const { text: drafted, by } = await answerWithSource(profile, job, payload.question, options, payload.short, payload.date ? 'date' : '');
       if (drafted) answers.push({ question: payload.question, answer: drafted, source: by === 'ai' ? 'ai' : 'drafted' });
       return { ok: true, data: { answer: drafted } };
     });
@@ -551,20 +577,29 @@ export function createApplier(
       // Fill every frame. The filler skips fields that already hold a value, so running it again only fills
       // what's empty: some sites (Greenhouse's new boards) finish loading after we start and wipe the form.
       const outside = [];
-      const fillAll = async () => {
+      // A custom dropdown whose options only show once it's open: ask with the options it shows.
+      const askCombo = async (question, options) => {
+        const saved = savedAnswer(profile, question);
+        if (saved) return saved;
+        const { text, by } = await answerWithSource(profile, job, question, options, true);
+        if (text) answers.push({ question, answer: text, source: by === 'ai' ? 'ai' : 'drafted' });
+        return text;
+      };
+      // `all`: answer every empty box, not just the ones marked required (for forms that only say so on Submit).
+      const fillAll = async ({ all = false } = {}) => {
         let n = 0;
         const miss = [];
         for (const frame of page.frames()) {
           const res = await frame
             .evaluate(FILLER)
-            .then(() => frame.evaluate((ctx) => window.__hireme.run(ctx), { profile: fp, coverLetter: note }))
+            .then(() => frame.evaluate((ctx) => window.__hireme.run(ctx), { profile: fp, coverLetter: note, all }))
             .catch((e) => (log.warn?.(`fill failed in ${frame.url()}: ${e.message}`), null));
           if (!res) continue;
           n += res.filled;
           miss.push(...res.missing);
           outside.push(...(res.outside || []));
           for (const c of res.combos) {
-            if (await chooseCombo(frame, c)) n++;
+            if (await chooseCombo(frame, c, askCombo)) n++;
             else if (c.required) miss.push(c.question);
           }
         }
@@ -572,10 +607,15 @@ export function createApplier(
       };
       const first = await fillAll();
       let filled = first.n;
-      const missing = first.miss;
+      let missing = first.miss;
       if (filled) {
         await sleep(2500);
-        if (await emptyRequired(page)) filled += (await fillAll()).n;
+        if (await emptyRequired(page)) {
+          // The second pass looks at every field again, so what it still can't answer is what's really left.
+          const again = await fillAll();
+          filled += again.n;
+          missing = again.miss;
+        }
       }
       const uniq = [...new Set(missing.map((m) => m.trim()).filter(Boolean))];
 
@@ -600,6 +640,7 @@ export function createApplier(
       if (!(await clickSubmit(page))) return await done('failed', 'Didn’t go through: HireMe couldn’t click Submit', [], filled);
       pressedSubmit = true;
       let checked = false;
+      let refilled = false;
       for (let waited = 0; waited < 25_000; waited += 1000) {
         await sleep(1000);
         const u = page.url();
@@ -625,6 +666,18 @@ export function createApplier(
           const errors = await validationErrors(page);
           // "Missing entry for required field: X" (Ashby) and the like: questions for the developer, not a dead end.
           const asked = [...new Set(errors.flatMap((e) => e.replace(/\s+/g, ' ').split(/missing entry for required field:\s*/i).slice(1).map((q) => q.replace(/\s*•?\s*$/, '').trim())).filter(Boolean))];
+          if (asked.length && !refilled) {
+            // The form named questions it wants that weren't marked required: answer them, then send again.
+            refilled = true;
+            const again = await fillAll({ all: true });
+            if (again.n) {
+              await sleep(800);
+              formShot = await shot(page);
+              await clickSubmit(page).catch(() => {});
+              waited = 0;
+              continue;
+            }
+          }
           if (asked.length) return await done('needs_you', `${asked.length === 1 ? 'A question' : `${asked.length} questions`} only you can answer`, asked, filled);
           if (errors.length) return await done('failed', `Didn’t go through: the form didn’t accept it (${errors.slice(0, 3).map((e) => e.slice(0, 160)).join('; ')})`, [], filled);
         }
@@ -736,9 +789,11 @@ export function createApplier(
     return (await answerWithSource(profile, job, question, options, short)).text;
   }
   /** The answer and who wrote it: 'ai' (the language model) or 'rules' (HireMe's rules and the profile). */
-  async function answerWithSource(profile, job, question, options = [], short = true) {
-    const rules = () => ({ text: autoAnswer({ question, options, short, profile, defaults: formDefaults(profile), job }) || '', by: 'rules' });
-    const draft = () => draftAnswer(env, { ...profile, facts: factsFor(profile) }, profile.email, job, question, short, options);
+  async function answerWithSource(profile, job, question, options = [], short = true, format = '') {
+    const ruleText = () => autoAnswer({ question, options, short, profile, defaults: formDefaults(profile), job }) || '';
+    // A date box only takes a date: the rules' words ("Immediately") would just be cleared.
+    const rules = () => ({ text: format === 'date' ? ruleText().match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0] || '' : ruleText(), by: 'rules' });
+    const draft = () => draftAnswer(env, { ...profile, facts: factsFor(profile) }, profile.email, job, question, short, options, format);
     // Facts: HireMe's rules from the profile first; when they have nothing, the model answers from the profile too.
     if (FACTUAL.test(question)) {
       const r = rules();

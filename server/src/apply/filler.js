@@ -3,7 +3,7 @@
 // It does not click Submit — the agent decides that after checking the result.
 //
 // The agent exposes window.__hiremeSend(type, payload) → { ok, data } for:
-//   'answer' { question, short }  → { answer, source }
+//   'answer' { question, short, options?, date? }  → { answer, source }
 (() => {
   if (window.__hireme) return;
 
@@ -222,11 +222,13 @@
   /**
    * @param ctx.profile         your profile (with resumeFile / coverLetterFile as {name,type,data})
    * @param ctx.coverLetter     cover letter text for "enter manually" boxes
+   * @param ctx.all             answer every empty box, not only those marked required
    * @returns {{filled, combos, missing, frame}}
    *   combos: custom dropdowns for the agent to drive with real clicks
    *   missing: required questions still empty after filling
    */
-  async function run({ profile, coverLetter }) {
+  async function run({ profile, coverLetter, all = false }) {
+    const wanted = (el) => all || isRequired(el);
     const fields = [...document.querySelectorAll('input, textarea, select')].filter(usable);
     if (!fields.filter((f) => f.type !== 'hidden').length) return null;
 
@@ -317,9 +319,12 @@
 
       if (isDateLike(el)) {
         // A start date: as soon as possible (or the notice period they set). Any other date is theirs to give.
-        if (/start|availab|earliest|join|begin/.test(q) && profile.startDate) {
+        let iso = /start|availab|earliest|join|begin/.test(q) && profile.startDate ? profile.startDate : '';
+        // Any other date (graduation, say): from the resume and facts, when they have it.
+        if (!iso && wanted(el) && q.length > 3) iso = String((await send('answer', { question, short: true, date: true }))?.data?.answer || '').match(/^\d{4}-\d{2}-\d{2}$/)?.[0] || '';
+        if (iso) {
           el.focus();
-          fill(el, dateFor(el, profile.startDate));
+          fill(el, dateFor(el, iso));
           el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); // close the calendar
         } else if (isRequired(el)) out.missing.push(question);
         continue;
@@ -346,7 +351,7 @@
       }
 
       // Any other question: saved answer, profile, or an AI draft grounded in your resume.
-      if (q.length > 3 && (el instanceof HTMLTextAreaElement || isRequired(el))) {
+      if (q.length > 3 && (el instanceof HTMLTextAreaElement || wanted(el))) {
         const r = await send('answer', { question, short: !(el instanceof HTMLTextAreaElement) });
         if (r?.ok && r.data.answer) {
           fill(el, r.data.answer);
