@@ -68,6 +68,39 @@ function choose(options, wanted, { positive = true } = {}) {
   );
 }
 
+const TIME_ZONES = [
+  { states: ['ca', 'wa', 'or', 'nv', 'california', 'washington', 'oregon', 'nevada'], name: 'Pacific Time (PT)', match: /pacific|\bp[sd]?t\b|utc ?-? ?(7|8)\b|gmt ?-? ?(7|8)\b|los angeles/i },
+  { states: ['az', 'co', 'ut', 'nm', 'mt', 'wy', 'id', 'arizona', 'colorado', 'utah', 'new mexico', 'montana', 'wyoming', 'idaho'], name: 'Mountain Time (MT)', match: /mountain|\bm[sd]?t\b|denver|phoenix/i },
+  { states: ['tx', 'il', 'mn', 'wi', 'mo', 'ia', 'la', 'ok', 'ks', 'ne', 'al', 'ms', 'tn', 'ar', 'nd', 'sd', 'texas', 'illinois', 'minnesota', 'wisconsin', 'missouri', 'iowa', 'louisiana', 'oklahoma', 'kansas', 'nebraska', 'alabama', 'mississippi', 'tennessee', 'arkansas'], name: 'Central Time (CT)', match: /central|\bc[sd]?t\b|chicago/i },
+  { states: ['ak', 'alaska'], name: 'Alaska Time (AKT)', match: /alaska/i },
+  { states: ['hi', 'hawaii'], name: 'Hawaii Time (HT)', match: /hawaii/i },
+];
+const EASTERN = { name: 'Eastern Time (ET)', match: /eastern|\be[sd]?t\b|new york/i };
+/** "Rocklin, CA" → Pacific. Any other US state → Eastern; '' when the location doesn't say a US state. */
+function timeZoneOf(location) {
+  const st = lc(location).split(',').map((x) => x.trim())[1] || '';
+  if (!st) return null;
+  const found = TIME_ZONES.find((z) => z.states.includes(st));
+  if (found) return found;
+  return /^[a-z]{2}$/.test(st) || /new york|florida|georgia|massachusetts|virginia|pennsylvania|ohio|michigan|carolina|jersey|maryland|connecticut/.test(st) ? EASTERN : null;
+}
+
+/** The soonest start among choices like "Immediately", "Within 2 weeks", "1-3 months", "More than 3 months". */
+function earliestOption(options) {
+  const opts = options.filter((o) => !isPlaceholder(o));
+  const UNIT = { day: 1, week: 7, month: 30, year: 365 };
+  const days = (o) => {
+    const t = lc(o);
+    if (/immediate|asap|as soon as|right away|\bnow\b|ready to start|no notice|^\s*none\b|0 (days|weeks)/.test(t)) return 0;
+    const m = t.match(/(\d+)(?:\s*(?:-|–|to)\s*\d+)?\s*\+?\s*(day|week|month|year)/) || (t.match(/\b(one|two|three|four|six)\s+(day|week|month|year)/) || []).map((x) => ({ one: '1', two: '2', three: '3', four: '4', six: '6' })[x] || x);
+    if (!m || !m[1]) return Infinity;
+    const n = Number(m[1]) * UNIT[m[2]];
+    return /more than|over|\+|after|longer/.test(t) ? n + 1 : /less than|under|fewer/.test(t) ? n - 1 : n;
+  };
+  const ranked = opts.map((o) => ({ o, d: days(o) })).filter((x) => Number.isFinite(x.d)).sort((a, b) => a.d - b.d);
+  return ranked[0]?.o || '';
+}
+
 const DECLINE_OPT = /decline|prefer not|don.?t wish|do not wish|not to (say|answer|disclose|self)|choose not/i;
 
 function firstName(p) {
@@ -172,7 +205,21 @@ export function autoAnswer({ question, options = [], short = true, profile: p, d
     return `${studied}Happy to share my transcript on request.`;
   }
   // Someone else's details (a referrer, a reference, a manager): never the developer's own
-  if (/referr?er'?s?\b.{0,20}(name|e-?mail|phone|contact)|(name|e-?mail|phone|contact).{0,25}\b(referr?er|reference|manager|supervisor)|\breference'?s\b/.test(q)) return '';
+  if (/referr?er'?s?\b.{0,20}(name|e-?mail|phone|contact)|(name|e-?mail|phone|contact).{0,25}\b(referr?er|reference|manager|supervisor)|\breference'?s?\s+(name|e-?mail|phone|contact)/.test(q)) return '';
+  // Time zone, from where they're based.
+  if (/time ?zone/.test(q) && !YES_NO_START.test(q)) {
+    const tz = timeZoneOf(p.location);
+    if (!tz) return '';
+    if (!options.length) return tz.name;
+    return options.find((o) => tz.match.test(o)) || '';
+  }
+  // References: yes, on request.
+  if (/\breferences?\b/.test(q) && !/referr/.test(q)) return YES_NO_START.test(q) || options.length ? yes(true) : 'Available on request';
+  // Address: the city and state they gave (no street or ZIP is on file; those stay theirs).
+  if (/street|zip|postal|apartment|\bapt\b/.test(q)) return '';
+  if (/\baddress\b/.test(q) && !/e-?mail|web|url|ip address/.test(q)) return options.length ? '' : p.location || '';
+  // Date of birth: theirs to give, never drafted.
+  if (/date of birth|birth ?date|\bdob\b|how old/.test(q)) return '';
   if (/criminal|convict|felony|misdemeanor/.test(q)) return options.length ? options.find((o) => DECLINE_OPT.test(o)) || '' : '';
   if (/clearance/.test(q)) return options.length ? choose(options, 'no', { positive: false }) || choose(options, 'none', { positive: false }) || '' : 'None';
   if (/\b(bachelor|master|ph\.?d|degree|diploma|graduat|gpa)\b/.test(q)) {
@@ -209,7 +256,13 @@ export function autoAnswer({ question, options = [], short = true, profile: p, d
   if (/relocat/.test(q)) return yes(d.relocate !== 'no');
   if (/in[- ]?(the )?office|on[- ]?site|onsite|in[- ]person|hybrid|commut|days (a|per|each) week/.test(q)) return yes(d.onsite !== 'no');
   if (/travel|time ?zone|overlap|hours|shift|weekend|overtime|on[- ]?call|work schedule|full[- ]time|fast[- ]paced|startup environment|ambiguity/.test(q) && (YES_NO_START.test(q) || options.length)) return yes(true);
-  if (/notice period|start date|when can you start|available to start|earliest (start|date)|availability/.test(q)) return options.length ? choose(options, 'immediately', { positive: false }) || choose(options, d.notice, { positive: false }) || choose(options, '2 weeks') : d.notice;
+  // When can you start: as soon as possible (unless the developer set a notice period), and with choices, the
+  // earliest one offered. Never left for the developer.
+  if (/notice period|start date|when can you start|start a new role|available to start|earliest (start|date)|availability|how soon/.test(q)) {
+    if (!options.length) return d.notice;
+    const own = p.form_notice ? choose(options, p.form_notice, { positive: false }) : '';
+    return own || earliestOption(options) || choose(options, '');
+  }
   if (/salary|compensation|pay (range|expectation)|desired pay|expected (pay|comp)/.test(q)) {
     if (!options.length) return d.salary;
     const want = p.salary_min || 0;

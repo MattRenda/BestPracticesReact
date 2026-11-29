@@ -17,7 +17,10 @@ test('preferences and availability lean yes', () => {
   assert.equal(ask('Are you willing to relocate to New York?', YN), 'Yes');
   assert.equal(ask('Are you able to work from our SF office 4 days a week?', YN), 'Yes');
   assert.equal(ask('Are you comfortable working in a fast-paced startup environment?', YN), 'Yes');
-  assert.equal(ask('When can you start?'), '2 weeks');
+  assert.equal(ask('When can you start?'), 'Immediately', 'as soon as possible by default');
+  assert.equal(ask('When can you start a new role?', ['Select...', 'Within 2 weeks', 'Within 1 month', '1-3 months']), 'Within 2 weeks', 'the earliest choice');
+  assert.equal(ask('What is your notice period?', ['None', '1 week', '2 weeks']), 'None');
+  assert.equal(ask('How soon could you start?', ['One month', 'Two weeks', 'Three months']), 'Two weeks');
   assert.equal(ask('Are you currently located in New York?'), "No, I'm based in Sacramento, CA, and I'm open to relocating");
   assert.equal(ask('Are you currently located in the US?', YN), 'Yes');
 });
@@ -93,4 +96,18 @@ test('fallbacks: unknown questions come back to the developer; grades are never 
   const intro = "I'm a full-stack engineer who ships. I like small, steady steps.";
   const bioAnswer = autoAnswer({ question: 'Tell us about yourself', options: [], short: false, profile: { ...profile, bio: intro }, defaults: formDefaults(profile), job });
   assert.equal(bioAnswer, intro, 'a bio that already introduces them is used as is, not repeated');
+});
+
+test('time zone, references and address are answered from the profile; ZIP, criminal history and birth date stay theirs', () => {
+  const p = { ...profile, location: 'Rocklin, CA' };
+  const q = (question, options = []) => autoAnswer({ question, options, short: true, profile: p, defaults: formDefaults(p), job });
+  assert.equal(q('What time zone are you in?'), 'Pacific Time (PT)');
+  assert.equal(q('Which time zone are you based in?', ['Eastern (ET)', 'Central (CT)', 'Mountain (MT)', 'Pacific (PT)']), 'Pacific (PT)');
+  assert.equal(q('Can you provide references?', ['Yes', 'No']), 'Yes');
+  assert.equal(q('References'), 'Available on request');
+  assert.equal(q("Reference's phone number"), '', 'someone else’s details');
+  assert.equal(q('What is your current address?'), 'Rocklin, CA');
+  assert.equal(q('Zip code'), '');
+  assert.equal(q('What is your date of birth?'), '');
+  assert.equal(q('Have you ever been convicted of a felony?', ['Yes', 'No']), '');
 });

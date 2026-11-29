@@ -52,7 +52,7 @@ export function applyReadiness(p) {
  * can change every one of these on their profile; these are only the starting points.
  */
 export function formDefaults(p, now = new Date()) {
-  const notice = String(p?.form_notice || '').trim() || '2 weeks';
+  const notice = String(p?.form_notice || '').trim() || 'Immediately'; // as soon as possible, unless they say otherwise
   const weeks = Number(notice.match(/(\d+)\s*week/i)?.[1] ?? (/immediate|now|asap/i.test(notice) ? 0 : 2));
   const start = new Date(now.getTime() + weeks * 7 * 86_400_000);
   return {

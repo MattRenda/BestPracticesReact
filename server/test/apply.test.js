@@ -258,7 +258,7 @@ test('common questions are answered from the profile and its form defaults; one 
   await dev.signIn('kit@example.com');
   await dev.req('PUT', '/profile', { ...PROFILE, name: 'Kit Lee', phone: '916-555-0101', work_authorized: 'yes', needs_sponsorship: 'no', us_citizen: 'yes', work_pref: 'hybrid', salary_min: 150000 });
   const p = (await dev.req('GET', '/profile')).body;
-  assert.deepEqual([p.form_defaults.salary, p.form_defaults.notice, p.form_defaults.onsite], ['$150,000', '2 weeks', 'yes']);
+  assert.deepEqual([p.form_defaults.salary, p.form_defaults.notice, p.form_defaults.onsite], ['$150,000', 'Immediately', 'yes']);
 
   await dev.req('POST', `/deck/${roleId('?office=1')}`, { liked: true });
   await applier.tick();
@@ -266,7 +266,7 @@ test('common questions are answered from the profile and its form defaults; one 
   const office = list.find((x) => x.role_id === roleId('?office=1'));
   assert.equal(office.state, 'submitted', `${office.state}: ${office.error} ${office.missing}`);
   const s = submissions.at(-1);
-  assert.deepEqual([s.office, s.where, s.salary, s.start], ['Yes', 'Yes', '$150,000', '2 weeks']);
+  assert.deepEqual([s.office, s.where, s.salary, s.start], ['Yes', 'Yes', '$150,000', 'Immediately']);
 
   // Two applications stuck on the same question: answering once sends both
   for (const q of ['?extra=1', '?extra=1&b=1']) await dev.req('POST', `/deck/${roleId(q)}`, { liked: true });
@@ -317,7 +317,7 @@ test('Ashby forms: Yes/No buttons and choice questions titled by a label are ans
   assert.equal(s.email, 'ashby@example.com');
   assert.equal(s.onsite, 'yes', 'open to the office by default');
   assert.equal(s.sponsor, 'no', 'from the profile');
-  assert.equal(s.start, 'Within 2 weeks', 'the start question is read as itself, not as its first option');
+  assert.equal(s.start, 'Immediately', 'the start question is read as itself, and answered as soon as possible');
   assert.equal(s.location, 'Sacramento, California, United States', 'picked from suggestions that load after typing');
 });
 
