@@ -247,6 +247,18 @@ export function createApplier(
     }
     return { name: `${fileBase(p)}_Resume.pdf`, type: 'application/pdf', buffer: await renderPdf(resumeHtml(profileResume(p, p.email))) };
   }
+  /** Documents they uploaded for forms (transcript, portfolio…), ready to attach: [{kind, name, type, data}]. */
+  function documentsFor(p) {
+    return parse(p.documents, [])
+      .map((d) => {
+        try {
+          return { kind: d.kind, name: d.name, type: d.type, data: readFileSync(path.join(resumesDir, d.file)).toString('base64') };
+        } catch {
+          return null;
+        }
+      })
+      .filter(Boolean);
+  }
   const toPayload = (f) => f && { name: f.name, type: f.type, data: Buffer.from(f.buffer).toString('base64') };
 
   async function shot(page) {
@@ -473,7 +485,7 @@ export function createApplier(
     const resume = await resumeFor(profile);
     const note = await coverNote(env, profile, profile.email, job);
     const letter = { name: `${fileBase(profile)}_Cover_Letter.pdf`, type: 'application/pdf', buffer: await renderPdf(letterHtml(note)) };
-    const fp = { ...fillerProfile(profile), resumeFile: toPayload(resume), coverLetterFile: toPayload(letter) };
+    const fp = { ...fillerProfile(profile), resumeFile: toPayload(resume), coverLetterFile: toPayload(letter), documents: documentsFor(profile) };
 
     const br = await getBrowser();
     // Match the UA to the real Chromium version; a stale hard-coded one is itself a giveaway.
@@ -500,6 +512,7 @@ export function createApplier(
     });
     const page = await context.newPage();
     let pressedSubmit = false;
+    let formShot = null; // the filled-in form, just before Submit: what the developer sees afterwards
     const done = async (state, error = '', missing = [], fieldsFilled = 0) => {
       // Once Submit was pressed, a confirmation on the page settles it, whatever else was seen on the way
       // (a leftover CAPTCHA frame, a slow redirect): give it a moment and look again before saying it failed.
@@ -507,7 +520,7 @@ export function createApplier(
         for (let i = 0; i < 3 && !SUCCESS.test(await pageText(page)); i++) await sleep(1000);
         if (SUCCESS.test(await pageText(page))) [state, error, missing] = ['submitted', '', []];
       }
-      return { state, error, missing, answers, fieldsFilled, coverNote: note, screenshot: await shot(page) };
+      return { state, error, missing, answers, fieldsFilled, coverNote: note, screenshot: (state === 'submitted' && formShot) || (await shot(page)) };
     };
     try {
       await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 });
@@ -583,6 +596,7 @@ export function createApplier(
       }
       const startUrl = page.url();
       human?.status('Sending…');
+      formShot = await shot(page);
       if (!(await clickSubmit(page))) return await done('failed', 'Didn’t go through: HireMe couldn’t click Submit', [], filled);
       pressedSubmit = true;
       let checked = false;

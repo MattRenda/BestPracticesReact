@@ -1,6 +1,6 @@
 import { HumanCheck } from '../components/HumanCheck'
 import { useCallback, useEffect, useState } from 'react'
-import { api } from '../api'
+import { api, uploadDocumentFile } from '../api'
 import type { Application } from '../types'
 import { Sheet, Toast } from '../components/ui'
 import { ago, useToast } from '../lib'
@@ -73,6 +73,11 @@ export function Applications({ onChange }: { onChange: () => void }) {
             load()
             onChange()
           }}
+          onFile={(msg) => {
+            setToast(msg)
+            load()
+            onChange()
+          }}
         />
       )}
       {toReview.length > 0 && <AppList title="Ready to check" note="HireMe filled these out. Check each one and send it." apps={toReview} onOpen={setOpenApp} onRemove={remove} />}
@@ -125,6 +130,39 @@ export function Applications({ onChange }: { onChange: () => void }) {
 /** A question that's really a link to the company's other form (Typeform, Google Forms…). */
 const OUTSIDE_FORM = /^https?:\/\/\S*(typeform\.com|forms\.gle|docs\.google\.com\/forms|jotform|tally\.so|airtable\.com|forms\.office\.com|surveymonkey\.com)\S*$/i
 
+/** A question that wants a file (a transcript, a portfolio…) rather than words. */
+const WANTS_FILE = /transcript|writing sample|portfolio (pdf|file)|work sample|certificat|licen[cs]e|recommendation letter|letter of (recommendation|reference)|\b(upload|attach)|\bfile\b|\.pdf\b|\bdocument\b/i
+const wantsFile = (q: string) => WANTS_FILE.test(q) && !OUTSIDE_FORM.test(q.trim())
+
+/** Upload the file a question asks for; it's kept for every form that asks for the same kind. */
+function FileAnswer({ question, onDone }: { question: string; onDone: (msg: string) => void }) {
+  const [busy, setBusy] = useState(false)
+  return (
+    <span className="file-answer">
+      <input
+        type="file"
+        accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.txt"
+        disabled={busy}
+        onChange={async (e) => {
+          const file = e.target.files?.[0]
+          e.target.value = ''
+          if (!file) return
+          setBusy(true)
+          try {
+            const r = await uploadDocumentFile(question, file)
+            onDone(r.requeued ? `Saved ${r.name}. Sending ${r.requeued} application${r.requeued === 1 ? '' : 's'}` : `Saved ${r.name}`)
+          } catch (err) {
+            onDone((err as Error).message)
+          } finally {
+            setBusy(false)
+          }
+        }}
+      />
+      <small className="muted">{busy ? 'Uploading…' : 'PDF, Word or image. Kept for every form that asks for this.'}</small>
+    </span>
+  )
+}
+
 /** The label for a question box; an outside-form link becomes a link with what to do. */
 function QuestionLabel({ q }: { q: string }) {
   if (!OUTSIDE_FORM.test(q.trim())) return <>{q}</>
@@ -140,12 +178,12 @@ function QuestionLabel({ q }: { q: string }) {
 }
 
 /** One box per question, however many applications asked it. Answers are saved and reused on later forms. */
-function AnswerOnce({ questions, waiting, onDone }: { questions: string[]; waiting: Application[]; onDone: (requeued: number) => void }) {
+function AnswerOnce({ questions, waiting, onDone, onFile }: { questions: string[]; waiting: Application[]; onDone: (requeued: number) => void; onFile: (msg: string) => void }) {
   const [answers, setAnswers] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const count = (q: string) => waiting.filter((a) => a.missing.includes(q)).length
-  const given = questions.filter((q) => answers[q]?.trim())
+  const given = questions.filter((q) => !wantsFile(q) && answers[q]?.trim())
 
   return (
     <form
@@ -174,13 +212,15 @@ function AnswerOnce({ questions, waiting, onDone }: { questions: string[]; waiti
           <span>
             <QuestionLabel q={q} /> {count(q) > 1 && <em className="muted">· {count(q)} applications</em>}
           </span>
-          <input value={answers[q] ?? ''} onChange={(e) => setAnswers((a) => ({ ...a, [q]: e.target.value }))} />
+          {wantsFile(q) ? <FileAnswer question={q} onDone={onFile} /> : <input value={answers[q] ?? ''} onChange={(e) => setAnswers((a) => ({ ...a, [q]: e.target.value }))} />}
         </label>
       ))}
       {error && <p className="error">{error}</p>}
-      <button className="btn primary" disabled={busy || !given.length}>
-        {busy ? 'Sending…' : 'Save and send'}
-      </button>
+      {questions.some((q) => !wantsFile(q)) && (
+        <button className="btn primary" disabled={busy || !given.length}>
+          {busy ? 'Sending…' : 'Save and send'}
+        </button>
+      )}
     </form>
   )
 }
@@ -261,7 +301,8 @@ function ApplicationSheet({ app, onClose, onChanged }: { app: Application | null
       setBusy(false)
     }
   }
-  const unanswered = app.missing.filter((q) => !answers[q]?.trim())
+  const textQs = app.missing.filter((q) => !wantsFile(q))
+  const unanswered = textQs.filter((q) => !answers[q]?.trim())
 
   return (
     <Sheet open={!!app} onClose={onClose} label={`Application to ${app.startup_name}`}>
@@ -292,7 +333,7 @@ function ApplicationSheet({ app, onClose, onChanged }: { app: Application | null
           <form
             onSubmit={(e) => {
               e.preventDefault()
-              act(() => api.answerApplication(app.id, app.missing.map((q) => ({ question: q, answer: answers[q].trim() }))))
+              act(() => api.answerApplication(app.id, textQs.map((q) => ({ question: q, answer: answers[q].trim() }))))
             }}
           >
             <p className="small">Answer these and HireMe will finish the application. Your answers are saved for other forms that ask the same thing.</p>
@@ -301,14 +342,26 @@ function ApplicationSheet({ app, onClose, onChanged }: { app: Application | null
                 <span>
                   <QuestionLabel q={q} />
                 </span>
-                <input value={answers[q] ?? ''} onChange={(e) => setAnswers((a) => ({ ...a, [q]: e.target.value }))} required />
+                {wantsFile(q) ? (
+                  <FileAnswer
+                    question={q}
+                    onDone={(msg) => {
+                      setError(msg)
+                      onChanged()
+                    }}
+                  />
+                ) : (
+                  <input value={answers[q] ?? ''} onChange={(e) => setAnswers((a) => ({ ...a, [q]: e.target.value }))} required />
+                )}
               </label>
             ))}
-            <div className="sheet-actions">
-              <button className="btn primary" disabled={busy || unanswered.length > 0}>
-                Answer and apply
-              </button>
-            </div>
+            {textQs.length > 0 && (
+              <div className="sheet-actions">
+                <button className="btn primary" disabled={busy || unanswered.length > 0}>
+                  Answer and apply
+                </button>
+              </div>
+            )}
           </form>
         )}
 

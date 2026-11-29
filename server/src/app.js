@@ -14,6 +14,7 @@ import { createSecrets } from './secrets.js';
 import { createAtsApi } from './apply/ats-api.js';
 import { autoAnswer } from './apply/answers.js';
 import { enhanceAnswer } from './apply/ai.js';
+import { docKind, sniffDoc } from './documents.js';
 import { languageOf } from './lang.js';
 import { regionLimit, livesInRegion, regionName } from './regions.js';
 import { createFindMe } from './findme.js';
@@ -123,6 +124,7 @@ export function createApp(
           auto_apply: undefined,
           review_first: !!p.review_first,
           saved_answers: parse(p.saved_answers, []),
+          documents: parse(p.documents, []).map(({ kind, name }) => ({ kind, name })),
           resume_file: undefined,
           has_resume: !!p.resume_file,
           form_defaults: formDefaults(p), // what HireMe will actually answer, defaults filled in
@@ -377,6 +379,26 @@ export function createApp(
     if (!p?.resume_file) return res.status(404).json({ error: 'No resume uploaded' });
     res.type('application/pdf').set('Content-Disposition', `inline; filename="${p.resume_name || 'Resume.pdf'}"`).sendFile(path.join(applier.resumesDir, p.resume_file));
   });
+  /** A document a form asked for (transcript, portfolio…): kept for every later form that asks for the same kind. */
+  app.post('/api/profile/documents', requireRole('dev'), (req, res) => {
+    const kind = docKind(req.body?.question) || docKind(`upload ${str(req.body?.question, 200)}`);
+    if (!kind) return res.status(400).json({ error: 'Say which document this is' });
+    const buf = Buffer.from(String(req.body?.data || ''), 'base64');
+    if (buf.length > 8 * 1024 * 1024) return res.status(400).json({ error: 'That file is over 8 MB' });
+    const fileName = str(req.body?.name, 120).replace(/[^\w .()-]/g, '').trim();
+    const sniff = buf.length >= 20 ? sniffDoc(buf, fileName) : null;
+    if (!sniff) return res.status(400).json({ error: 'Upload a PDF, Word document, image or text file' });
+    db.prepare('INSERT OR IGNORE INTO dev_profiles (user_id) VALUES (?)').run(req.user.id);
+    const docs = parse(db.prepare('SELECT documents FROM dev_profiles WHERE user_id = ?').get(req.user.id)?.documents, []);
+    for (const d of docs.filter((d) => d.kind === kind)) rmSync(path.join(applier.resumesDir, d.file), { force: true });
+    const file = `doc-${req.user.id}-${Date.now()}.${sniff.ext}`;
+    writeFileSync(path.join(applier.resumesDir, file), buf);
+    const name = /\.\w{2,4}$/.test(fileName) ? fileName : `${fileName || kind}.${sniff.ext}`;
+    const next = [...docs.filter((d) => d.kind !== kind), { kind, name, type: sniff.type, file }];
+    db.prepare('UPDATE dev_profiles SET documents = ? WHERE user_id = ?').run(JSON.stringify(next), req.user.id);
+    res.json({ kind, name, requeued: requeueAnswered(req.user.id) });
+  });
+
   app.delete('/api/profile/resume', requireRole('dev'), (req, res) => {
     const p = db.prepare('SELECT resume_file FROM dev_profiles WHERE user_id = ?').get(req.user.id);
     if (p?.resume_file) rmSync(path.join(applier.resumesDir, p.resume_file), { force: true });
@@ -588,7 +610,9 @@ export function createApp(
   function requeueAnswered(userId) {
     const saved = new Set(parse(db.prepare('SELECT saved_answers FROM dev_profiles WHERE user_id = ?').get(userId)?.saved_answers, []).map((a) => normQ(a.question)));
     const profile = applier.profileFor(userId);
+    const docKinds = new Set(parse(profile?.documents, []).map((d) => d.kind));
     const fromProfile = (q) => {
+      if (docKinds.size && (docKinds.has(docKind(q)) || docKinds.has(docKind(`upload ${q}`)))) return true; // a document they uploaded
       try {
         // A yes/no question only counts when the profile can actually pick Yes or No.
         const options = /^(are|do|does|did|have|has|can|will|would|is)\b/i.test(q.trim()) ? ['Yes', 'No'] : [];

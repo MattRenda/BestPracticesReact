@@ -53,6 +53,7 @@ export const api = {
   selfApplied: (id: number) => call<void>('POST', `/applications/${id}/self`),
   markSent: (id: number) => call<void>('POST', `/applications/${id}/sent`),
   clearApplications: () => call<{ cleared: number }>('POST', '/applications/clear'),
+  uploadDocument: (question: string, name: string, data: string) => call<{ kind: string; name: string; requeued: number }>('POST', '/profile/documents', { question, name, data }),
   cancelApplication: (id: number) => call<void>('DELETE', `/applications/${id}`),
 
   roleDeck: () => call<RoleCard[]>('GET', '/deck'),
@@ -106,6 +107,15 @@ export async function uploadResumeFile(file: File, parse = false) {
   let bin = ''
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
   return api.uploadResume(file.name, btoa(bin), parse)
+}
+
+/** A document a form asked for (transcript, portfolio…): kept on the profile for every form that asks. */
+export async function uploadDocumentFile(question: string, file: File) {
+  if (file.size > 8 * 1024 * 1024) throw new ApiError('That file is over 8 MB', 400, {})
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  let bin = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return api.uploadDocument(question, file.name, btoa(bin))
 }
 
 export const money = (n: number | null | undefined) => (n ? `$${n >= 1000 ? `${Math.round(n / 1000)}k` : n}` : '')

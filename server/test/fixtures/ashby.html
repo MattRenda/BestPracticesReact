@@ -62,6 +62,12 @@
         <input type="url" id="tf" class="ashby-application-form-input" placeholder="https://example.com..." />
       </div>
 
+      <!-- ?transcript=1: a required upload that isn't a resume. -->
+      <div id="transcript-block" class="_fieldEntry_1e3gg_28 ashby-application-form-field-entry">
+        <label class="_heading_f7cvd_52 _required_f7cvd_91 ashby-application-form-question-title" for="transcript">Transcript</label>
+        <input type="file" id="transcript" />
+      </div>
+
       <!-- ?ppa=1: a grade question only the developer can answer, and a box for someone else's email. -->
       <div id="ppa-block">
         <div class="_fieldEntry_1e3gg_28 ashby-application-form-field-entry">
@@ -86,6 +92,7 @@
     </form>
     <script>
       if (!/[?&]ppa=1/.test(location.search)) document.getElementById('ppa-block').remove();
+      if (!/[?&]transcript=1/.test(location.search)) document.getElementById('transcript-block').remove();
       if (/[?&]date=1/.test(location.search)) document.getElementById('start-radios').remove();
       else document.getElementById('date-block').remove();
       const sd = document.getElementById('startdate');
@@ -130,9 +137,10 @@
           start: document.querySelector('input[name="start"]:checked')?.value || document.getElementById('startdate')?.value || '',
           location: chosenPlace,
           ppa: document.getElementById('ppa')?.value ?? null,
+          transcript: document.getElementById('transcript')?.files?.[0]?.name ?? null,
           referrerEmail: document.getElementById('refmail')?.value ?? null,
         };
-        const missing = [['onsite', 'Are you able to work from our San Francisco office 3 days per week?'], ['sponsor', 'Will you now or in the future require visa sponsorship?'], ['start', 'When can you start a new role?'], ['location', 'Where are you currently located?'], ['ppa', 'What was (or currently is) your PPA?']].filter(([k]) => body[k] === '' || (k !== 'ppa' && !body[k]));
+        const missing = [['onsite', 'Are you able to work from our San Francisco office 3 days per week?'], ['sponsor', 'Will you now or in the future require visa sponsorship?'], ['start', 'When can you start a new role?'], ['location', 'Where are you currently located?'], ['ppa', 'What was (or currently is) your PPA?'], ['transcript', 'Transcript']].filter(([k]) => body[k] === '' || (k !== 'ppa' && k !== 'transcript' && !body[k]) || (k === 'transcript' && body.transcript === undefined));
         if (missing.length) {
           document.getElementById('errors').textContent = 'Your form needs corrections ' + missing.map(([, q]) => `Missing entry for required field: ${q}`).join(' ');
           return;

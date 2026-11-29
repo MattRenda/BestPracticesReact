@@ -119,6 +119,17 @@
   }
 
   // Consent boxes the applicant agrees to by using auto-apply.
+  // The kind of document an upload box asks for; the same rules as the server's documents.js.
+  function docKind(q) {
+    if (/transcript/.test(q)) return 'transcript';
+    if (/writing sample/.test(q)) return 'writing sample';
+    if (/portfolio|work sample|samples? of (your )?work|case stud/.test(q)) return 'portfolio';
+    if (/certificat|licen[cs]e/.test(q)) return 'certificate';
+    if (/recommendation|reference letter|letter of reference/.test(q)) return 'recommendation letter';
+    if (/\b(upload|attach)\b|\bfile\b|\.pdf\b|\bdocument\b/.test(q)) return q.replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 80);
+    return '';
+  }
+
   const CONSENT = /i (agree|acknowledge|certify|consent|confirm|have read)|privacy (policy|notice)|terms|accurate and complete/i;
 
   // ---------- writing ----------
@@ -235,6 +246,13 @@
         if (el.files?.length) continue;
         if (/cover/.test(q) && profile.coverLetterFile) attachFile(el, profile.coverLetterFile), out.filled++;
         else if (/resume|cv\b|curriculum/.test(q) && profile.resumeFile) attachFile(el, profile.resumeFile), out.filled++;
+        else if (q && !/autofill/.test(q)) {
+          // Another document (transcript, portfolio…): theirs if they've uploaded that kind; else, if required, ask.
+          const kind = docKind(q) || docKind(`upload ${q}`);
+          const doc = (profile.documents || []).find((d) => d.kind === kind);
+          if (doc) attachFile(el, doc), out.filled++;
+          else if (isRequired(el)) out.missing.push(question);
+        }
         continue;
       }
 

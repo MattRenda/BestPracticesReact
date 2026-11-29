@@ -55,7 +55,7 @@ before(async () => {
     db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', ?, ?, 'React and Node at Acme.', ?, 'React')").run(sid, `ashby:${q || 'main'}`, `Senior React Engineer${q ? ` ${q}` : ''}`, `${siteBase}/job${q}`);
   db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', 'ashby:form', 'Senior Engineer (form)', 'React and Node at Acme.', ?, 'React')").run(sid, `${siteBase}/ashby`);
   db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', 'ashby:ppa', 'Senior Engineer (ppa)', 'React and Node at Acme.', ?, 'React')").run(sid, `${siteBase}/ashby?ppa=1`);
-  for (const q of ['chile', 'typeform', 'inline', 'date'])
+  for (const q of ['chile', 'typeform', 'inline', 'date', 'transcript'])
     db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', ?, ?, 'React and Node at Acme.', ?, 'React')").run(sid, `ashby:${q}`, `Senior Engineer (${q})`, `${siteBase}/ashby?${q}=1`);
   db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, location, apply_url, skills) VALUES (?, 'ats', 'ashby:latam', 'Software Engineer - Latam', 'React and Node at Acme.', 'Remote', ?, 'React')").run(sid, `${siteBase}/ashby`);
 
@@ -499,4 +499,29 @@ test('Remove takes an unsent application off the list; a sent one can’t be rem
   assert.ok(!list.some((a) => a.id === Number(waiting)), 'removed');
   assert.ok(list.some((a) => a.id === Number(sent)), 'the sent one stays');
   db.prepare("UPDATE applications SET state = 'canceled' WHERE dev_id = ?").run(uid);
+});
+
+test('a form that needs a transcript asks for the file once; after the upload it is attached and sent', async (t) => {
+  if (!browserOk) return t.skip('no browser available');
+  const dev = client();
+  await dev.signIn('transcript@example.com');
+  await dev.req('PUT', '/profile', { ...PROFILE, name: 'Trans Cript', phone: '916-555-0114', work_authorized: 'yes', needs_sponsorship: 'no', us_citizen: 'yes' });
+  await dev.req('POST', `/deck/${roleId('transcript')}`, { liked: true });
+  const mine = () => db.prepare("SELECT a.* FROM applications a JOIN users u ON u.id = a.dev_id WHERE u.email = 'transcript@example.com'").get();
+  for (let i = 0; i < 6 && ['queued', 'running'].includes(mine()?.state); i++) await applier.tick();
+  let a = mine();
+  assert.equal(a.state, 'needs_you', `${a.state}: ${a.error}`);
+  assert.deepEqual(JSON.parse(a.missing), ['Transcript']);
+
+  assert.equal((await dev.req('POST', '/profile/documents', { question: 'Transcript', name: 'notes.exe', data: Buffer.from('MZ not a document at all......').toString('base64') })).status, 400, 'only documents');
+  const pdf = Buffer.from('%PDF-1.4\n' + 'x'.repeat(300)).toString('base64');
+  const up = (await dev.req('POST', '/profile/documents', { question: 'Transcript', name: 'Transcript.pdf', data: pdf })).body;
+  assert.equal(up.kind, 'transcript');
+  assert.equal(up.requeued, 1, 'the waiting application goes again');
+  assert.deepEqual((await dev.req('GET', '/profile')).body.documents, [{ kind: 'transcript', name: 'Transcript.pdf' }]);
+
+  for (let i = 0; i < 6 && ['queued', 'running'].includes(mine()?.state); i++) await applier.tick();
+  a = mine();
+  assert.equal(a.state, 'submitted', `${a.state}: ${a.error}`);
+  assert.equal(submissions.findLast((x) => x.transcript)?.transcript, 'Transcript.pdf');
 });
