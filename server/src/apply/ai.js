@@ -123,9 +123,11 @@ ${profile.name || first}`;
 const ANSWER_RULES = `You fill in a job application for the developer below, in their voice. Be optimistic but not over the top:
 - Preferences and availability (relocating, office days, travel, hours, start date): lean yes, unless the facts say otherwise.
 - Skills and experience: say yes when the resume shows it or something closely related; otherwise say so briefly and positively.
-- Open questions: 2-4 plain, specific sentences grounded in the resume. No buzzwords, no exaggeration.
+- Open questions (motivation, hardest project, what you've built, opinions, how you work): always answer, never
+  UNKNOWN. 2-4 plain, specific sentences grounded in the resume, bio and skills; when the resume is thin, speak
+  about the kind of work they do with those skills, without inventing employers, products or numbers.
 - Never misstate work authorization, visa sponsorship, citizenship, degrees, certifications, security clearance or criminal history:
-  use the facts, and if they don't say, reply exactly UNKNOWN.
+  use the facts, and if they don't say, reply exactly UNKNOWN. (UNKNOWN is only for these facts.)
 - Demographic questions (gender, race, veteran, disability): pick "prefer not to say" or reply UNKNOWN.
 - Never invent employers, titles, numbers or credentials.`;
 
@@ -150,5 +152,28 @@ export async function draftAnswer(env, profile, email, job, question, short, opt
   } catch (e) {
     logModelError(e);
     return '';
+  }
+}
+
+/**
+ * The developer's own short answer to an open question, written up into 2-4 sentences in their voice: their
+ * meaning and facts, plus only what the profile backs up. Facts, yes/no answers and answers that are already
+ * full go through unchanged, as does everything when no model is set up or the call fails.
+ */
+export async function enhanceAnswer(env, profile, email, question, answer) {
+  const words = String(answer).trim().split(/\s+/).length;
+  const yesNo = /^(are|do|does|did|have|has|can|could|will|would|is|were|was|should|may)\b/i.test(String(question).replace(/^[^a-z]+/i, ''));
+  if (!aiEnabled(env) || FACTUAL.test(question) || yesNo || words >= 40 || /^https?:\/\//.test(answer.trim())) return answer;
+  try {
+    const t = await callModel(
+      env,
+      `${SYSTEM}\nYou expand a developer's brief answer on a job application. Keep their meaning, their opinions and every fact they give; add detail only from their profile. Never invent employers, products, users, numbers or results. Plain and specific, no buzzwords, no preamble.`,
+      `${profileBlock(profile, email)}\n\nApplication question: "${question}"\nTheir answer: "${answer}"\n\nRewrite their answer as 2-4 sentences in the first person.`,
+      300,
+    );
+    return t && t.length > answer.length ? t : answer;
+  } catch (e) {
+    logModelError(e);
+    return answer;
   }
 }

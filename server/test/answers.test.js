@@ -111,3 +111,7 @@ test('time zone, references and address are answered from the profile; ZIP, crim
   assert.equal(q('What is your date of birth?'), '');
   assert.equal(q('Have you ever been convicted of a felony?', ['Yes', 'No']), '');
 });
+
+test('“current place of residence” gets the profile location', () => {
+  assert.equal(ask('🏠 What is your current place of residence?'), 'Sacramento, CA');
+});

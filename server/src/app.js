@@ -13,6 +13,7 @@ import { hiringRoutes } from './hiring.js';
 import { createSecrets } from './secrets.js';
 import { createAtsApi } from './apply/ats-api.js';
 import { autoAnswer } from './apply/answers.js';
+import { enhanceAnswer } from './apply/ai.js';
 import { languageOf } from './lang.js';
 import { regionLimit, livesInRegion, regionName } from './regions.js';
 import { createFindMe } from './findme.js';
@@ -611,23 +612,31 @@ export function createApp(
     log.warn?.(`sweep of waiting applications failed: ${e.message}`);
   }
 
+  /** Brief answers to open questions, written up by the language model (what they said, plus their profile). */
+  const aiEnv = applierOptions.env || process.env;
+  async function enhanced(userId, given) {
+    const p = applier.profileFor(userId);
+    if (!p) return given;
+    return Promise.all(given.map(async (g) => ({ ...g, answer: await enhanceAnswer(aiEnv, p, p.email, g.question, g.answer) })));
+  }
+
   /** The developer answers the questions HireMe couldn't, then it tries again. Answers are saved for next time. */
-  app.post('/api/applications/:id/answers', requireRole('dev'), (req, res) => {
+  app.post('/api/applications/:id/answers', requireRole('dev'), async (req, res) => {
     const a = ownApplication(req, res);
     if (!a) return;
     const given = givenAnswers(req.body);
     if (!given.length) return res.status(400).json({ error: 'Answer the questions first' });
-    saveAnswers(req.user.id, given);
+    saveAnswers(req.user.id, await enhanced(req.user.id, given));
     const app1 = publicApplication(applier.enqueue(req.user.id, a.role_id));
     requeueAnswered(req.user.id); // others waiting on the same questions go too
     res.json(app1);
   });
 
   /** Answer each waiting question once; every application that was waiting on them goes back in the queue. */
-  app.post('/api/applications/answers', requireRole('dev'), (req, res) => {
+  app.post('/api/applications/answers', requireRole('dev'), async (req, res) => {
     const given = givenAnswers(req.body);
     if (!given.length) return res.status(400).json({ error: 'Answer the questions first' });
-    saveAnswers(req.user.id, given);
+    saveAnswers(req.user.id, await enhanced(req.user.id, given));
     res.json({ requeued: requeueAnswered(req.user.id) });
   });
 

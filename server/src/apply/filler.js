@@ -81,7 +81,7 @@
     // Yes/no about being somewhere: answered from where they're based, never guessed.
     { test: (q, el) => (el.tagName === 'SELECT' || el.type === 'radio') && /^(are|do) you (currently )?(located|based|living|live|reside|residing) (in|near|within)/.test(q), value: (p, q) => (livesIn(p, q) ? 'Yes' : 'No') },
     { test: (q) => /in[- ]?(the )?office|on[- ]?site|onsite|in[- ]person|hybrid|commut|days (a|per|each) week/.test(q), value: (p) => yn(p.openToOnsite) },
-    { test: (q) => /location|where are you (currently )?(based|located)|where do you (currently )?(live|reside)|current (city|address)|^address|city, state/.test(q), value: (p) => p.location },
+    { test: (q) => /location|where are you (currently )?(based|located)|where do you (currently )?(live|reside)|place of residence|current (city|address|residence)|^address|city, state/.test(q), value: (p) => p.location },
     { test: (q) => /current (company|employer)|^(company|employer)( name)?$|most recent (company|employer)/.test(q), value: (p) => p.currentCompany },
     { test: (q) => /current (title|role|position)|^(job )?title$|most recent (title|role)/.test(q), value: (p) => p.currentTitle },
     { test: (q) => /sponsor/.test(q), value: (p) => yn(p.requireSponsorship) },

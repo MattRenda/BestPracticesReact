@@ -270,7 +270,7 @@ export function autoAnswer({ question, options = [], short = true, profile: p, d
     const fit = want && nums.find((x) => x.n >= want * 0.9);
     return fit ? fit.o : choose(options, 'flexible', { positive: false }) || options.filter((o) => !isPlaceholder(o))[Math.floor(options.filter((o) => !isPlaceholder(o)).length / 2)] || '';
   }
-  if (/(are|do) you (currently )?(located|based|live|living|reside|residing)|where (are you|do you) (located|based|live)/.test(q) && !/relocat|willing/.test(q)) {
+  if (/(are|do) you (currently )?(located|based|live|living|reside|residing)|where (are you|do you) (currently )?(located|based|live|reside)|place of residence|current (residence|location|city)/.test(q) && !/relocat|willing/.test(q)) {
     if (!YES_NO_START.test(q) && !options.length) return p.location || '';
     const place = lc(p.location);
     const city = place.split(',')[0].trim();
