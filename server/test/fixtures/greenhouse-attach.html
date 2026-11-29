@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Apply</title></head>
+<body>
+  <h1>Full-Stack Engineer</h1>
+  <form id="application-form" onsubmit="event.preventDefault()">
+    <div class="field"><label for="first_name">First Name *</label><input id="first_name" required></div>
+    <div class="field"><label for="last_name">Last Name *</label><input id="last_name" required></div>
+    <div class="field"><label for="email">Email *</label><input id="email" type="email" required></div>
+    <!-- Greenhouse's new boards: the question is a heading for the block; the input's own label is the button -->
+    <div class="file-upload" role="group" aria-labelledby="upload-label-resume">
+      <div class="upload-label" id="upload-label-resume">Resume/CV<span>*</span></div>
+      <div class="file-upload__wrapper">
+        <label for="resume" class="visually-hidden">Attach</label>
+        <input id="resume" type="file" required style="position:absolute;width:1px;height:1px;opacity:0">
+        <button type="button">Attach</button><button type="button">Dropbox</button><button type="button">Google Drive</button>
+      </div>
+    </div>
+    <div class="file-upload" role="group" aria-labelledby="upload-label-cover">
+      <div class="upload-label" id="upload-label-cover">Cover Letter</div>
+      <div class="file-upload__wrapper">
+        <label for="cover_upload" class="visually-hidden">Attach</label>
+        <input id="cover_upload" type="file" style="position:absolute;width:1px;height:1px;opacity:0">
+        <button type="button">Attach</button>
+      </div>
+    </div>
+    <button type="submit">Submit application</button>
+  </form>
+</body>
+</html>

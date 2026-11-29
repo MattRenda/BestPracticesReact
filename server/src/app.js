@@ -607,6 +607,9 @@ export function createApp(
    * Applications waiting on questions that can now all be answered go back in the queue: a saved answer, or
    * the profile (citizenship or location filled in since, say).
    */
+  // An upload asked for by its button text alone ("Attach"): older versions of the filler couldn't tell a
+  // resume field from any other. It reads the field's heading now, so these get another try.
+  const UPLOAD_BUTTON = /^(attach|attach file|upload|upload file|choose( a)? file|browse|select( a)? file|add( a)? file)$/i;
   function requeueAnswered(userId) {
     const saved = new Set(parse(db.prepare('SELECT saved_answers FROM dev_profiles WHERE user_id = ?').get(userId)?.saved_answers, []).map((a) => normQ(a.question)));
     const profile = applier.profileFor(userId);
@@ -625,7 +628,7 @@ export function createApp(
     let n = 0;
     for (const a of waiting) {
       const missing = parse(a.missing, []);
-      if (missing.length && missing.every((q) => saved.has(normQ(q)) || fromProfile(q))) {
+      if (missing.length && missing.every((q) => saved.has(normQ(q)) || fromProfile(q) || UPLOAD_BUTTON.test(String(q).trim()))) {
         applier.enqueue(userId, a.role_id);
         n++;
       }
@@ -659,6 +662,7 @@ export function createApp(
       .all();
     for (const a of crashed) applier.enqueue(a.dev_id, a.role_id);
   }
+  app.locals.sweepWaiting = sweepWaiting;
   try {
     sweepWaiting();
   } catch (e) {

@@ -130,6 +130,23 @@
     return '';
   }
 
+  // A file input's own label is often just its button ("Attach", "Upload", "Choose file"), as on Greenhouse,
+  // where the real question ("Resume/CV") is a separate heading for the whole upload block.
+  const GENERIC_FILE = /^(attach|attach file|upload|upload file|choose( a)? file|browse|select( a)? file|add( a)? file|drop .*|dropbox|google drive|enter manually)?$/i;
+  function fileQuestion(el, question) {
+    if (!GENERIC_FILE.test(clean(question))) return question;
+    // Greenhouse names the inputs themselves: id="resume", id="cover_letter".
+    const own = clean(`${el.id || ''} ${el.name || ''}`.replace(/[_\-[\]]+/g, ' '));
+    if (/resume|\bcv\b|cover/i.test(own)) return /cover/i.test(own) ? 'Cover Letter' : 'Resume/CV';
+    for (let node = el.parentElement, depth = 0; node && depth < 6; node = node.parentElement, depth++) {
+      // Stop before a block that holds another upload: its heading would belong to both.
+      if ([...node.querySelectorAll('input[type=file]')].some((f) => f !== el)) break;
+      const heads = [...node.querySelectorAll('label, legend, [class*="label"], [id*="label"], h3, h4')].map(textOf).filter((t) => t && !GENERIC_FILE.test(t));
+      if (heads.length) return heads[0];
+    }
+    return question;
+  }
+
   const CONSENT = /i (agree|acknowledge|certify|consent|confirm|have read)|privacy (policy|notice)|terms|accurate and complete/i;
 
   // ---------- writing ----------
@@ -246,14 +263,16 @@
 
       if (el.type === 'file') {
         if (el.files?.length) continue;
-        if (/cover/.test(q) && profile.coverLetterFile) attachFile(el, profile.coverLetterFile), out.filled++;
-        else if (/resume|cv\b|curriculum/.test(q) && profile.resumeFile) attachFile(el, profile.resumeFile), out.filled++;
-        else if (q && !/autofill/.test(q)) {
+        const fq = fileQuestion(el, question);
+        const fl = fq.toLowerCase();
+        if (/cover/.test(fl) && profile.coverLetterFile) attachFile(el, profile.coverLetterFile), out.filled++;
+        else if (/resume|cv\b|curriculum/.test(fl) && profile.resumeFile) attachFile(el, profile.resumeFile), out.filled++;
+        else if (fl && !/autofill/.test(fl)) {
           // Another document (transcript, portfolio…): theirs if they've uploaded that kind; else, if required, ask.
-          const kind = docKind(q) || docKind(`upload ${q}`);
+          const kind = docKind(fl) || docKind(`upload ${fl}`);
           const doc = (profile.documents || []).find((d) => d.kind === kind);
           if (doc) attachFile(el, doc), out.filled++;
-          else if (isRequired(el)) out.missing.push(question);
+          else if (isRequired(el)) out.missing.push(fq);
         }
         continue;
       }

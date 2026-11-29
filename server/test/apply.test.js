@@ -24,6 +24,7 @@ before(async () => {
   s.use(express.json());
   s.get('/job', (_req, res) => res.sendFile(path.join(here, 'fixtures/apply.html')));
   s.get('/ashby', (_req, res) => res.sendFile(path.join(here, 'fixtures/ashby.html')));
+  s.get('/gh-attach', (_req, res) => res.sendFile(path.join(here, 'fixtures/greenhouse-attach.html')));
   // A stand-in for a real check: tapping it tells the page it passed (the page then removes it)
   s.get('/recaptcha/api2/anchor', (_req, res) =>
     res.send('<body style="margin:0"><div id="recaptcha-anchor" aria-checked="false" style="height:80px;cursor:pointer" onclick="this.setAttribute(\'aria-checked\', \'true\'); this.textContent = \'✓\'; parent.postMessage(\'hireme-test-solved\', \'*\')">I am not a robot</div></body>'),
@@ -524,4 +525,21 @@ test('a form that needs a transcript asks for the file once; after the upload it
   a = mine();
   assert.equal(a.state, 'submitted', `${a.state}: ${a.error}`);
   assert.equal(submissions.findLast((x) => x.transcript)?.transcript, 'Transcript.pdf');
+});
+
+test('an upload whose button says “Attach” is read by its heading: the resume and cover letter go in, nobody is asked', async (t) => {
+  if (!browserOk) return t.skip('no headless browser available');
+  const r = await applier.testRun(`${siteBase}/gh-attach`, { company: 'Coast', title: 'Full-Stack Engineer' });
+  assert.deepEqual(r.missing, []);
+  assert.equal(r.state, 'practiced');
+});
+
+test('an application that was waiting on a bare “Attach” question goes back in the queue on restart', async () => {
+  const dev = db.prepare("SELECT user_id FROM dev_profiles LIMIT 1").get()?.user_id;
+  const role = db.prepare("SELECT id FROM roles WHERE external_id = 'ashby:form'").get().id;
+  assert.ok(dev, 'a developer profile exists from the earlier tests');
+  db.prepare("INSERT INTO applications (dev_id, role_id, state, missing) VALUES (?, ?, 'needs_you', '[\"Attach\"]') ON CONFLICT (dev_id, role_id) DO UPDATE SET state = 'needs_you', missing = '[\"Attach\"]'").run(dev, role);
+  app.locals.sweepWaiting();
+  const a = db.prepare('SELECT state FROM applications WHERE dev_id = ? AND role_id = ?').get(dev, role);
+  assert.equal(a.state, 'queued');
 });
