@@ -1,20 +1,18 @@
 import { HumanCheck } from '../components/HumanCheck'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
-import type { Application, SavedRole } from '../types'
+import type { Application } from '../types'
 import { Sheet, Toast } from '../components/ui'
 import { ago, useToast } from '../lib'
 
 /** Everything HireMe applied to for you, what needs your answer, and right swipes it hasn't sent yet. */
 export function Applications({ onChange }: { onChange: () => void }) {
   const [apps, setApps] = useState<Application[] | null>(null)
-  const [saved, setSaved] = useState<SavedRole[]>([])
   const [openApp, setOpenApp] = useState<Application | null>(null)
   const [toast, setToast] = useToast()
 
   const load = useCallback(() => {
     api.applications().then(setApps, (e: Error) => setToast(e.message))
-    api.saved().then(setSaved, () => {})
   }, [setToast])
   useEffect(() => {
     load()
@@ -22,17 +20,6 @@ export function Applications({ onChange }: { onChange: () => void }) {
     const t = setInterval(() => document.visibilityState === 'visible' && load(), 8000)
     return () => clearInterval(t)
   }, [load])
-
-  async function applyNow(r: SavedRole) {
-    try {
-      await api.apply(r.id)
-      setToast(`Applying to ${r.startup_name}`)
-      load()
-      onChange()
-    } catch (e) {
-      setToast((e as Error).message)
-    }
-  }
 
   const needsYou = apps?.filter((a) => a.state === 'needs_you') ?? []
   const toReview = apps?.filter((a) => a.state === 'review') ?? []
@@ -54,7 +41,7 @@ export function Applications({ onChange }: { onChange: () => void }) {
 
       {apps === null ? (
         <p className="muted">Loading…</p>
-      ) : !apps.length && !saved.length ? (
+      ) : !apps.length ? (
         <div className="empty-box">
           <p>
             <strong>No applications yet.</strong>
@@ -87,40 +74,6 @@ export function Applications({ onChange }: { onChange: () => void }) {
         />
       )}
       {rest.length > 0 && <AppList title={needsYou.length || toReview.length ? 'Everything else' : ''} apps={rest} onOpen={setOpenApp} />}
-
-      {saved.length > 0 && (
-        <section className="saved">
-          <h2>Not sent yet</h2>
-          <p className="muted small">
-            You swiped right, but HireMe still needs a detail from your <a href="#/profile">profile</a>. They go out as soon as it’s filled in.
-          </p>
-          <ul className="threads">
-            {saved.map((r) => (
-              <li key={r.id} className="saved-row">
-                <span className="t-top">
-                  <strong>{r.startup_name}</strong>
-                  <time>{ago(r.liked_at)}</time>
-                </span>
-                <span className="t-role">{r.title}</span>
-                <span className="saved-actions">
-                  {r.status === 'closed' ? (
-                    <span className="muted small">No longer posted</span>
-                  ) : (
-                    <>
-                      <button type="button" className="btn primary small" onClick={() => applyNow(r)}>
-                        Send now
-                      </button>
-                      <a className="link-btn" href={r.apply_url} target="_blank" rel="noreferrer noopener">
-                        Their site ↗
-                      </a>
-                    </>
-                  )}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
 
       <ApplicationSheet
         app={openApp}
@@ -370,6 +323,11 @@ function ApplicationSheet({ app, onClose, onChanged }: { app: Application | null
         )}
         {error && <p className="error">{error}</p>}
         <div className="sheet-actions">
+          {app.state === 'failed' && app.has_screenshot && (
+            <button className="btn ghost" disabled={busy} onClick={() => act(() => api.markSent(app.id), true)} title="The screenshot shows their confirmation">
+              It went through
+            </button>
+          )}
           <button className="btn primary" onClick={onClose}>
             Close
           </button>

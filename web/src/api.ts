@@ -51,6 +51,7 @@ export const api = {
   answerAll: (answers: { question: string; answer: string }[]) => call<{ requeued: number }>('POST', '/applications/answers', { answers }),
   sendApplication: (id: number, answers: { question: string; answer: string }[] = []) => call<Application>('POST', `/applications/${id}/send`, { answers }),
   selfApplied: (id: number) => call<void>('POST', `/applications/${id}/self`),
+  markSent: (id: number) => call<void>('POST', `/applications/${id}/sent`),
   cancelApplication: (id: number) => call<void>('DELETE', `/applications/${id}`),
 
   roleDeck: () => call<RoleCard[]>('GET', '/deck'),

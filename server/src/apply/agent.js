@@ -16,7 +16,7 @@ import { regionLimit, livesInRegion, regionName } from '../regions.js';
 
 const FILLER = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'filler.js'), 'utf8');
 const DECLINE = /decline|prefer not|don.?t wish|do not wish|not to (say|answer|disclose|self)|choose not/i;
-const SUCCESS = /thank(s| you) for (applying|your (application|interest))|application (was |has been )?(received|submitted|sent)|we('ve| have) received your application|successfully (submitted|applied)|your application is complete/i;
+const SUCCESS = /thank(s| you) for (applying|your (application|interest)|(submitting|sending|completing) (your|an|the) application)|application (was |has been )?(received|submitted|sent)|we('ve| have) received your application|successfully (submitted|applied|sent)|your application is complete|application (to .{1,60} )?(has been |was )?(submitted|received)/i;
 const CAPTCHA_FRAME = /recaptcha\/(api2|enterprise)\/(anchor|bframe)|hcaptcha\.com\/captcha|challenges\.cloudflare\.com/;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -477,7 +477,16 @@ export function createApplier(
       return { ok: true, data: { answer: drafted } };
     });
     const page = await context.newPage();
-    const done = async (state, error = '', missing = [], fieldsFilled = 0) => ({ state, error, missing, answers, fieldsFilled, coverNote: note, screenshot: await shot(page) });
+    let pressedSubmit = false;
+    const done = async (state, error = '', missing = [], fieldsFilled = 0) => {
+      // Once Submit was pressed, a confirmation on the page settles it, whatever else was seen on the way
+      // (a leftover CAPTCHA frame, a slow redirect): give it a moment and look again before saying it failed.
+      if (pressedSubmit && state !== 'submitted') {
+        for (let i = 0; i < 3 && !SUCCESS.test(await pageText(page)); i++) await sleep(1000);
+        if (SUCCESS.test(await pageText(page))) [state, error, missing] = ['submitted', '', []];
+      }
+      return { state, error, missing, answers, fieldsFilled, coverNote: note, screenshot: await shot(page) };
+    };
     try {
       await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 });
       await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
@@ -553,6 +562,7 @@ export function createApplier(
       const startUrl = page.url();
       human?.status('Sending…');
       await submit.click({ timeout: 5000 });
+      pressedSubmit = true;
       let checked = false;
       for (let waited = 0; waited < 25_000; waited += 1000) {
         await sleep(1000);

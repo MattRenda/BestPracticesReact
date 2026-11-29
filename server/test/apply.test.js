@@ -28,6 +28,7 @@ before(async () => {
   s.get('/recaptcha/api2/anchor', (_req, res) =>
     res.send('<body style="margin:0"><div id="recaptcha-anchor" aria-checked="false" style="height:80px;cursor:pointer" onclick="this.setAttribute(\'aria-checked\', \'true\'); this.textContent = \'✓\'; parent.postMessage(\'hireme-test-solved\', \'*\')">I am not a robot</div></body>'),
   );
+  s.get('/recaptcha/api2/bframe', (_req, res) => res.send('<body>challenge</body>'));
   s.post('/submit', (req, res) => (submissions.push(req.body), res.json({ ok: true })));
   s.get('/thanks', (_req, res) => res.send('<h1>Thank you for applying!</h1>'));
   site = s.listen(0);
@@ -54,7 +55,7 @@ before(async () => {
     db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', ?, 'Senior React Engineer', 'React and Node at Acme.', ?, 'React')").run(sid, `ashby:${q || 'main'}`, `${siteBase}/job${q}`);
   db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', 'ashby:form', 'Senior Engineer', 'React and Node at Acme.', ?, 'React')").run(sid, `${siteBase}/ashby`);
   db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', 'ashby:ppa', 'Senior Engineer', 'React and Node at Acme.', ?, 'React')").run(sid, `${siteBase}/ashby?ppa=1`);
-  for (const q of ['chile', 'typeform'])
+  for (const q of ['chile', 'typeform', 'inline'])
     db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', ?, 'Senior Engineer', 'React and Node at Acme.', ?, 'React')").run(sid, `ashby:${q}`, `${siteBase}/ashby?${q}=1`);
   db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, location, apply_url, skills) VALUES (?, 'ats', 'ashby:latam', 'Software Engineer - Latam', 'React and Node at Acme.', 'Remote', ?, 'React')").run(sid, `${siteBase}/ashby`);
 
@@ -392,4 +393,31 @@ test('on restart, waiting applications are re-checked: other-region roles droppe
   assert.equal(state('?wipe=1').state, 'queued', 'grade questions are answered now');
   assert.equal(state('?invisible=1').state, 'needs_you', 'still only theirs to answer');
   db.prepare("UPDATE applications SET state = 'canceled' WHERE dev_id = ?").run(uid); // don't leave work for later tests
+});
+
+test('a confirmation on the page counts as sent, even with a challenge frame still showing', async (t) => {
+  if (!browserOk) return t.skip('no browser available');
+  const dev = client();
+  await dev.signIn('inline@example.com');
+  await dev.req('PUT', '/profile', { ...PROFILE, name: 'In Line', phone: '916-555-0108', work_authorized: 'yes', needs_sponsorship: 'no', us_citizen: 'yes' });
+  await dev.req('POST', `/deck/${roleId('inline')}`, { liked: true });
+  const mine = () => db.prepare("SELECT a.* FROM applications a JOIN users u ON u.id = a.dev_id WHERE u.email = 'inline@example.com'").get();
+  for (let i = 0; i < 6 && ['queued', 'running'].includes(mine()?.state); i++) await applier.tick();
+  const a = mine();
+  assert.equal(a.state, 'submitted', `${a.state}: ${a.error}`);
+});
+
+test('“It went through”: a failed application the site actually confirmed can be marked sent', async () => {
+  const dev = client();
+  await dev.signIn('marked@example.com');
+  await dev.req('PUT', '/profile', { ...PROFILE, name: 'Mar Ked', phone: '916-555-0109', work_authorized: 'yes', needs_sponsorship: 'no', us_citizen: 'yes' });
+  const uid = db.prepare("SELECT id FROM users WHERE email = 'marked@example.com'").get().id;
+  const id = db.prepare("INSERT INTO applications (dev_id, role_id, state, error) VALUES (?, ?, 'failed', 'The site wants to check you’re human')").run(uid, roleId('main')).lastInsertRowid;
+  assert.equal((await dev.req('POST', `/applications/${id}/sent`)).status, 204);
+  const a = (await dev.req('GET', '/applications')).body.find((x) => x.id === Number(id));
+  assert.equal(a.state, 'submitted');
+  assert.equal((await dev.req('POST', `/applications/${id}/sent`)).status, 409, 'only one that didn’t go through');
+  const other = client();
+  await other.signIn('someone-else@example.com');
+  assert.notEqual((await other.req('POST', `/applications/${id}/sent`)).status, 204, 'not someone else’s');
 });

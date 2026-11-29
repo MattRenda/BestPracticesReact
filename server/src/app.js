@@ -731,6 +731,15 @@ export function createApp(
     res.status(204).end();
   });
 
+  /** "It went through": the site confirmed it (the screenshot shows it) though HireMe didn't recognize the confirmation. */
+  app.post('/api/applications/:id/sent', requireRole('dev'), (req, res) => {
+    const a = ownApplication(req, res);
+    if (!a) return;
+    if (!['failed', 'needs_you'].includes(a.state)) return res.status(409).json({ error: 'Only an application that didn’t go through can be marked sent' });
+    db.prepare("UPDATE applications SET state = 'submitted', error = '', missing = '[]', submitted_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(a.id);
+    res.status(204).end();
+  });
+
   app.delete('/api/applications/:id', requireRole('dev'), (req, res) => {
     const a = ownApplication(req, res);
     if (!a) return;
