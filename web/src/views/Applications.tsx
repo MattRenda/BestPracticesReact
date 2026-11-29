@@ -315,7 +315,7 @@ function ApplicationSheet({ app, onClose, onChanged }: { app: Application | null
               <p key={i} className="small">
                 <strong>{a.question}</strong>
                 <br />
-                {a.answer} <span className="muted">({a.source === 'saved' ? 'your saved answer' : 'drafted from your profile'})</span>
+                {a.answer} <span className="muted">({a.source === 'saved' ? 'your saved answer' : a.source === 'ai' ? 'written by AI from your resume' : 'from your profile'})</span>
               </p>
             ))}
             {app.cover_note && <p className="small pre">{app.cover_note}</p>}

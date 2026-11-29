@@ -62,7 +62,7 @@ export interface Application {
   state: ApplicationState
   error: string
   missing: string[]
-  answers: { question: string; answer: string; source: 'saved' | 'drafted' }[]
+  answers: { question: string; answer: string; source: 'saved' | 'drafted' | 'ai' }[]
   cover_note: string
   has_screenshot: boolean
   /** Blocked by an "are you human?" check the developer can do themselves */

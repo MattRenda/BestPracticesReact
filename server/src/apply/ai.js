@@ -51,6 +51,28 @@ export async function callClaude(env, system, content, maxTokens) {
     .trim();
 }
 
+// Model errors were swallowed (the templates take over), which hid a bad key or model. Log each distinct one,
+// at most every 10 minutes, so it shows in the server logs.
+const lastLogged = new Map();
+export function logModelError(e) {
+  const msg = String(e?.message || e).slice(0, 200);
+  if (Date.now() - (lastLogged.get(msg) || 0) < 10 * 60_000) return;
+  lastLogged.set(msg, Date.now());
+  console.warn(`[ai] model call failed, using templates: ${msg}`);
+}
+
+/** One tiny call to see that the model answers: { ok, model, error }. */
+export async function checkModel(env) {
+  if (!aiEnabled(env)) return { ok: false, error: 'no ANTHROPIC_API_KEY or OLLAMA_URL set' };
+  const model = env.OLLAMA_URL ? env.OLLAMA_MODEL || 'qwen2.5:3b' : env.ANTHROPIC_MODEL || 'claude-haiku-5-5';
+  try {
+    const t = await callModel(env, 'Reply with exactly: ok', 'ok?', 5);
+    return { ok: !!t, model };
+  } catch (e) {
+    return { ok: false, model, error: String(e.message || e).slice(0, 200) };
+  }
+}
+
 const SYSTEM = `You write job application material for the developer described below, in their voice.
 Write in first person, plainly and specifically. Never invent employers, degrees, numbers, skills or
 experience that are not in the developer's profile. No placeholders like [Company]. No preamble.`;
@@ -83,8 +105,8 @@ export async function coverNote(env, profile, email, job) {
         `${profileBlock(profile, email)}\n\n${jobBlock(job)}\n\nWrite a short cover note (120-200 words) for this role: why this startup and role, two concrete things from the profile that fit the post, and a one-line close. Sign with the developer's name.`,
         700,
       );
-    } catch {
-      /* fall back to the template */
+    } catch (e) {
+      logModelError(e); // and fall back to the template
     }
   }
   const first = profile.name?.split(' ')[0] || '';
@@ -125,7 +147,8 @@ export async function draftAnswer(env, profile, email, job, question, short, opt
     );
     if (t === 'UNKNOWN' || /^unknown\b/i.test(t)) return '';
     return choices.length ? choices.find((c) => c.toLowerCase() === t.toLowerCase().replace(/^- /, '')) || '' : t;
-  } catch {
+  } catch (e) {
+    logModelError(e);
     return '';
   }
 }

@@ -9,7 +9,7 @@ import { languageOf, LANGUAGE_NAMES } from '../lang.js';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { coverNote, draftAnswer, FACTUAL } from './ai.js';
+import { checkModel, coverNote, draftAnswer, FACTUAL } from './ai.js';
 import { letterHtml, profileResume, resumeHtml } from './resume.js';
 import { autoAnswer } from './answers.js';
 import { regionLimit, livesInRegion, regionName } from '../regions.js';
@@ -472,8 +472,8 @@ export function createApplier(
       }
       // Claude when there's a key, then HireMe's own rules: optimistic, grounded in the resume.
       const options = Array.isArray(payload.options) ? payload.options.map(String).slice(0, 60) : [];
-      const drafted = await answerFor(profile, job, payload.question, options, payload.short);
-      if (drafted) answers.push({ question: payload.question, answer: drafted, source: 'drafted' });
+      const { text: drafted, by } = await answerWithSource(profile, job, payload.question, options, payload.short);
+      if (drafted) answers.push({ question: payload.question, answer: drafted, source: by === 'ai' ? 'ai' : 'drafted' });
       return { ok: true, data: { answer: drafted } };
     });
     const page = await context.newPage();
@@ -696,10 +696,16 @@ export function createApplier(
    * is set up (it sees the resume and the job), with the rules as the fallback.
    */
   async function answerFor(profile, job, question, options = [], short = true) {
-    const rules = () => autoAnswer({ question, options, short, profile, defaults: formDefaults(profile), job }) || '';
-    if (FACTUAL.test(question)) return rules();
-    return (await draftAnswer(env, { ...profile, facts: factsFor(profile) }, profile.email, job, question, short, options)) || rules();
+    return (await answerWithSource(profile, job, question, options, short)).text;
   }
+  /** The answer and who wrote it: 'ai' (the language model) or 'rules' (HireMe's rules and the profile). */
+  async function answerWithSource(profile, job, question, options = [], short = true) {
+    const rules = () => ({ text: autoAnswer({ question, options, short, profile, defaults: formDefaults(profile), job }) || '', by: 'rules' });
+    if (FACTUAL.test(question)) return rules();
+    const ai = await draftAnswer(env, { ...profile, facts: factsFor(profile) }, profile.email, job, question, short, options);
+    return ai ? { text: ai, by: 'ai' } : rules();
+  }
+
 
   /** Straight into the startup's applicant system, through its official API (the startup connected it). */
   async function apiApplication({ app, role, startup, profile, job }) {
@@ -800,6 +806,11 @@ export function createApplier(
   }
   function kick() {
     if (autoStart) setTimeout(() => tick().catch((e) => log.error?.(e)), 0);
+    // Say in the logs whether the language model is answering, so a bad key or model isn't silent.
+    if (autoStart)
+      checkModel(env).then((r) =>
+        r.ok ? log.info?.(`[ai] ${r.model} is answering application questions`) : log.warn?.(`[ai] not in use (${r.model || 'none'}): ${r.error || 'no reply'}; open questions use templates`),
+      );
   }
 
   // Anything left "running" from a restart goes back in the queue.
