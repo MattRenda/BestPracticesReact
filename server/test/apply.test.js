@@ -385,6 +385,7 @@ test('on restart, waiting applications are re-checked: other-region roles droppe
   add('latam', ['https://form.typeform.com/to/WxLuvoDv']);
   add('?wipe=1', ['What did you study / are you studying at university, and what were / are your grades?', 'What were your high school grades?']);
   add('?invisible=1', ['Have you ever been convicted of a felony?']);
+  const crashedId = db.prepare("INSERT INTO applications (dev_id, role_id, state, error) VALUES (?, ?, 'failed', 'checkPassed is not defined')").run(uid, roleId('?captcha=1')).lastInsertRowid;
   const again = createApp(db, { mailer: { configured: false, send: async () => {} }, log: { info() {}, warn() {}, error() {} }, dataDir: mkdtempSync(path.join(tmpdir(), 'hireme-')), applierOptions: { env, autoStart: false, gapMs: 0 } });
   await again.locals.applier.stop();
   const state = (q) => db.prepare('SELECT state, error FROM applications WHERE dev_id = ? AND role_id = ?').get(uid, roleId(q));
@@ -392,6 +393,7 @@ test('on restart, waiting applications are re-checked: other-region roles droppe
   assert.match(state('latam').error, /Latin America/);
   assert.equal(state('?wipe=1').state, 'queued', 'grade questions are answered now');
   assert.equal(state('?invisible=1').state, 'needs_you', 'still only theirs to answer');
+  assert.equal(db.prepare('SELECT state FROM applications WHERE id = ?').get(crashedId).state, 'queued', 'a failure from a HireMe bug is retried');
   db.prepare("UPDATE applications SET state = 'canceled' WHERE dev_id = ?").run(uid); // don't leave work for later tests
 });
 

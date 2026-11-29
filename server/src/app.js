@@ -596,6 +596,14 @@ export function createApp(
       if (limit && !livesInRegion(a.dev_location, limit)) cancel.run(`This role is only for people based in ${regionName(limit)}, so HireMe skipped it`, a.id);
     }
     for (const { dev_id } of db.prepare("SELECT DISTINCT dev_id FROM applications WHERE state = 'needs_you'").all()) requeueAnswered(dev_id);
+    // Failures from a bug in HireMe itself (not the site) get another try once the fix is deployed.
+    const crashed = db
+      .prepare(
+        `SELECT dev_id, role_id FROM applications WHERE state = 'failed' AND updated_at > datetime('now', '-3 days')
+           AND (error LIKE '%is not defined%' OR error LIKE '%is not a function%' OR error LIKE '%Cannot read properties%')`,
+      )
+      .all();
+    for (const a of crashed) applier.enqueue(a.dev_id, a.role_id);
   }
   try {
     sweepWaiting();
