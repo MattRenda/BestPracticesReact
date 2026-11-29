@@ -2,14 +2,14 @@
 // company's application page in a headless browser, fills it from the developer's profile, attaches their
 // resume, submits, and checks the application went through. One application at a time.
 //
-// It solves CAPTCHAs but never guesses factual answers (work authorization, sponsorship, salary,
-// start date, demographics…). Those come back to the developer as "needs you", and their answers are saved
-// so the next form that asks gets them automatically.
+// It solves CAPTCHAs automatically (checkbox + image challenges via Claude) but never guesses factual
+// answers (work authorization, sponsorship, salary, start date, demographics…). Those come back to the
+// developer as "needs you", and their answers are saved so the next form that asks gets them automatically.
 import { languageOf, LANGUAGE_NAMES } from '../lang.js';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkModel, coverNote, draftAnswer, FACTUAL } from './ai.js';
+import { checkModel, coverNote, draftAnswer, FACTUAL, pickCaptchaTiles } from './ai.js';
 import { letterHtml, profileResume, resumeHtml } from './resume.js';
 import { autoAnswer } from './answers.js';
 import { regionLimit, livesInRegion, regionName } from '../regions.js';
@@ -276,9 +276,9 @@ export function createApplier(
   }
   /**
    * Full CAPTCHA automation: click the visible checkbox when present (reCAPTCHA v2 / Turnstile),
-   * then wait for a pass token or for the challenge to disappear. Invisible badges (reCAPTCHA
-   * v3/Enterprise size=invisible, which Ashby uses on every form) and off-screen challenge
-   * frames are ignored by hasCaptcha and never reach here.
+   * and if an image challenge opens (e.g. "select all squares with buses"), screenshot the grid,
+   * ask Claude which tiles match, click them, Verify, then wait for a pass token.
+   * Invisible badges (reCAPTCHA v3/Enterprise size=invisible) are ignored by hasCaptcha.
    */
   const CHECK_UNSOLVED = 'Automated verification didn’t clear in time';
   const CHECK_BLOCKED_SUBMIT = 'Automated verification blocked submit';
@@ -297,42 +297,133 @@ export function createApplier(
     return false;
   }
 
-  /** Click the reCAPTCHA / hCaptcha / Turnstile checkbox if a visible one is sitting there. */
-  async function tryClickCaptchaCheckbox(page) {
+  /** Visible captcha frame: anchor (checkbox) or challenge (image grid). */
+  async function captchaChallengeFrame(page) {
+    let best = null;
     for (const f of page.frames()) {
       const u = f.url();
-      if (!CAPTCHA_FRAME.test(u) || /[?&]size=invisible/.test(u) || /bframe/.test(u)) continue;
+      if (!CAPTCHA_FRAME.test(u) || /[?&]size=invisible/.test(u)) continue;
       const el = await f.frameElement().catch(() => null);
       if (!el || !(await el.isVisible().catch(() => false))) continue;
       const box = await el.boundingBox().catch(() => null);
       if (!box || box.width < 30 || box.height < 30) continue;
-      // Prefer the actual checkbox control inside the frame; fall back to clicking the frame center.
-      const checkbox = f.locator('#recaptcha-anchor, .recaptcha-checkbox-border, #checkbox, [role="checkbox"]').first();
-      if (await checkbox.count().catch(() => 0)) {
-        await checkbox.click({ timeout: 3000 }).catch(() => {});
-        return true;
-      }
-      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2).catch(() => {});
+      const area = box.width * box.height;
+      const kind = /bframe|captcha/.test(u) && !/anchor/.test(u) ? 'challenge' : 'anchor';
+      if (!best || area > best.area) best = { frame: f, el, box, area, kind, url: u };
+    }
+    return best;
+  }
+
+  /** Click the reCAPTCHA / hCaptcha / Turnstile checkbox if a visible one is sitting there. */
+  async function tryClickCaptchaCheckbox(page) {
+    const c = await captchaChallengeFrame(page);
+    if (!c || c.kind !== 'anchor') return false;
+    const checkbox = c.frame.locator('#recaptcha-anchor, .recaptcha-checkbox-border, #checkbox, [role="checkbox"]').first();
+    if (await checkbox.count().catch(() => 0)) {
+      await checkbox.click({ timeout: 3000 }).catch(() => {});
       return true;
     }
-    return false;
+    await page.mouse.click(c.box.x + c.box.width / 2, c.box.y + c.box.height / 2).catch(() => {});
+    return true;
+  }
+
+  async function challengePrompt(frame) {
+    return await frame
+      .evaluate(() => {
+        const el =
+          document.querySelector('.rc-imageselect-desc-text, .rc-imageselect-desc, #rc-imageselect strong') ||
+          document.querySelector('[class*="desc"]');
+        return (el?.innerText || document.body?.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+      })
+      .catch(() => '');
+  }
+
+  /** Click image-grid tiles chosen by Claude, then Verify. */
+  async function solveImageChallenge(page) {
+    const c = await captchaChallengeFrame(page);
+    if (!c || c.kind !== 'challenge') return false;
+    const { frame, box } = c;
+    const promptText = await challengePrompt(frame);
+    let gridSize = 3;
+    const tileCount = await frame.locator('.rc-imageselect-tile, td.rc-imageselect-tile').count().catch(() => 0);
+    if (tileCount >= 16) gridSize = 4;
+    else if (tileCount === 9) gridSize = 3;
+
+    const shotBuf = await page.screenshot({ type: 'jpeg', quality: 85, clip: box }).catch(() => null);
+    if (!shotBuf) return false;
+    const picks = await pickCaptchaTiles(env, {
+      imageBase64: Buffer.from(shotBuf).toString('base64'),
+      promptText,
+      gridSize,
+    });
+    if (!picks) {
+      log.warn?.(`[captcha] no tile picks for: ${(promptText || '').slice(0, 80)}`);
+      return false;
+    }
+    if (!picks.length) {
+      if (/skip/i.test(promptText)) {
+        const skipBtn = frame.getByRole('button', { name: /skip/i }).first();
+        if (await skipBtn.count().catch(() => 0)) {
+          await skipBtn.click({ timeout: 3000 }).catch(() => {});
+          return true;
+        }
+      }
+      return false;
+    }
+
+    const tiles = frame.locator('.rc-imageselect-tile, td.rc-imageselect-tile');
+    const nTiles = await tiles.count().catch(() => 0);
+    if (nTiles >= gridSize * gridSize) {
+      for (const i of picks) {
+        await tiles.nth(i).click({ timeout: 2000 }).catch(() => {});
+        await sleep(200 + Math.random() * 200);
+      }
+    } else {
+      const padX = box.width * 0.05;
+      const padY = box.height * 0.18;
+      const usableW = box.width - padX * 2;
+      const usableH = box.height - padY - box.height * 0.12;
+      const cellW = usableW / gridSize;
+      const cellH = usableH / gridSize;
+      for (const i of picks) {
+        const row = Math.floor(i / gridSize);
+        const col = i % gridSize;
+        await page.mouse.click(box.x + padX + cellW * (col + 0.5), box.y + padY + cellH * (row + 0.5)).catch(() => {});
+        await sleep(200 + Math.random() * 200);
+      }
+    }
+    await sleep(400);
+    const verify = frame.locator('#recaptcha-verify-button, .rc-button-default[id*="verify"]').first();
+    if (await verify.count().catch(() => 0)) await verify.click({ timeout: 3000 }).catch(() => {});
+    else await frame.getByRole('button', { name: /verify|next|submit/i }).first().click({ timeout: 3000 }).catch(() => {});
+    return true;
   }
 
   /**
-   * Automate a visible CAPTCHA: click the checkbox once, then poll for a pass token or for the
-   * challenge to leave the page. Returns true when clear, false on timeout.
+   * Automate a visible CAPTCHA: click the checkbox, solve image challenges via Claude if they appear,
+   * then poll for a pass token. Returns true when clear, false on timeout.
    */
   async function autoSolveCaptcha(page, { timeoutMs = 120_000 } = {}) {
     if (await checkPassed(page)) return true;
     await tryClickCaptchaCheckbox(page);
+    await sleep(1200);
     const end = Date.now() + timeoutMs;
     let clear = 0;
+    let rounds = 0;
     while (Date.now() < end) {
       if (await checkPassed(page)) return true;
       if (!(await hasCaptcha(page))) {
         if (++clear >= 2) return true;
       } else {
         clear = 0;
+        const c = await captchaChallengeFrame(page);
+        if (c?.kind === 'challenge' && rounds < 5) {
+          rounds++;
+          await solveImageChallenge(page);
+          await sleep(1500);
+          continue;
+        }
+        if (c?.kind === 'anchor') await tryClickCaptchaCheckbox(page);
       }
       await sleep(750);
     }

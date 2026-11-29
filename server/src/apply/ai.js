@@ -35,12 +35,17 @@ export const FACTUAL =
   /authori[sz]|sponsor|visa|citizen|green card|clearance|salary|compensation|\bpay\b|wage|relocat|start date|notice period|available to start|when can you start|years of|gender|pronoun|\bsex\b|race|ethnic|hispanic|latin|veteran|disabilit|criminal|convict|felony|date of birth|birth ?date|\bdob\b|\bage\b|18 years|over 18|degree|gpa|\bppa\b|grading|class rank|cohort|percentile|referrer|graduat|address|zip|postal|phone|referr|how did you hear|located|location|reside|live in|on-?site|in-?office|in person|commute|hybrid|time ?zone|hours|shift|travel|background check|drug|non-?compete|current(ly)? employ|notice/i;
 
 /** `content` is a prompt string or an array of content blocks (text, document…). */
-export async function callClaude(env, system, content, maxTokens) {
+export async function callClaude(env, system, content, maxTokens, { model, timeoutMs } = {}) {
   const res = await fetch(API_URL, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({ model: env.ANTHROPIC_MODEL || 'claude-haiku-5-5', max_tokens: maxTokens, system, messages: [{ role: 'user', content }] }),
-    signal: AbortSignal.timeout(45_000),
+    body: JSON.stringify({
+      model: model || env.ANTHROPIC_MODEL || 'claude-haiku-5-5',
+      max_tokens: maxTokens,
+      system,
+      messages: [{ role: 'user', content }],
+    }),
+    signal: AbortSignal.timeout(timeoutMs || 45_000),
   });
   if (!res.ok) throw new Error(`Claude API ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const data = await res.json();
@@ -218,5 +223,45 @@ export async function enhanceAnswer(env, profile, email, question, answer) {
   } catch (e) {
     logModelError(e);
     return answer;
+  }
+}
+
+/**
+ * Vision: which tiles of a reCAPTCHA image grid match the challenge prompt.
+ * Returns 0-based indices (row-major), or null if the model isn't available / fails.
+ * Uses ANTHROPIC_CAPTCHA_MODEL, else Sonnet — image grids need more than Haiku.
+ */
+export async function pickCaptchaTiles(env, { imageBase64, promptText, gridSize = 3 }) {
+  if (!env.ANTHROPIC_API_KEY || !imageBase64) return null;
+  const n = gridSize * gridSize;
+  const system =
+    'You solve reCAPTCHA image challenges. Reply with ONLY a JSON array of 0-based tile indices that match the instruction. ' +
+    'Tiles are numbered left-to-right, top-to-bottom starting at 0. Example for a 3x3: [0,4,8]. ' +
+    'If none match, reply []. No other text, no markdown.';
+  const userText =
+    `Instruction: "${String(promptText || 'select the matching images').slice(0, 300)}".\n` +
+    `The image is a ${gridSize}x${gridSize} grid (${n} tiles, indices 0–${n - 1}). ` +
+    'Which tile indices contain what the instruction asks for?';
+  try {
+    const text = await callClaude(
+      env,
+      system,
+      [
+        { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: imageBase64 } },
+        { type: 'text', text: userText },
+      ],
+      128,
+      {
+        model: env.ANTHROPIC_CAPTCHA_MODEL || env.ANTHROPIC_MODEL || 'claude-sonnet-4-5-20250929',
+        timeoutMs: 60_000,
+      },
+    );
+    const m = String(text || '').match(/\[[\d,\s]*\]/);
+    if (!m) return null;
+    const idxs = JSON.parse(m[0]).filter((i) => Number.isInteger(i) && i >= 0 && i < n);
+    return [...new Set(idxs)];
+  } catch (e) {
+    logModelError(e);
+    return null;
   }
 }
