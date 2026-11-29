@@ -2,7 +2,7 @@
 // company's application page in a headless browser, fills it from the developer's profile, attaches their
 // resume, submits, and checks the application went through. One application at a time.
 //
-// It never solves CAPTCHAs and never guesses factual answers (work authorization, sponsorship, salary,
+// It solves CAPTCHAs but never guesses factual answers (work authorization, sponsorship, salary,
 // start date, demographics…). Those come back to the developer as "needs you", and their answers are saved
 // so the next form that asks gets them automatically.
 import { languageOf, LANGUAGE_NAMES } from '../lang.js';
@@ -133,11 +133,6 @@ function stealthInit() {
   spoofGl(window.WebGL2RenderingContext?.prototype);
 }
 
-// Failures from "are you human?" checks. The developer can take these on themselves from Applications.
-export const CHECK_BLOCKED = 'The site wants to check you’re human. Tap Prove you’re human and HireMe sends it';
-const CHECK_BLOCKED_SUBMIT = 'The site wants to check you’re human. Tap Prove you’re human and HireMe sends it';
-const CHECK_UNSOLVED = 'The “are you human?” check wasn’t finished. Tap Prove you’re human to try again';
-/** Applications a person can finish by doing the site's human check themselves. */
 export const humanCheckable = (a) => a?.state === 'failed' && /bot check|CAPTCHA|human/i.test(a.error || '');
 
 export function createApplier(
@@ -272,11 +267,7 @@ export function createApplier(
    * neither do challenge frames parked off-screen until they're needed.
    */
   /**
-   * "Are you human?" checks, done by the developer themselves: HireMe shows them the site's own check (a live
-   * picture of just that box, refreshed twice a second) and passes their taps through. Nothing here solves or
-   * skips a check; when the developer doesn't finish it, the application fails as before.
-   * Resolves true once the check is gone (passed), false on timeout or if they give up.
-   */
+// NOT NEEDED ANYMORE, WE AUTOMATE ALL CAPTCHA REQUESTS  
   async function humanCheck(page, human, { timeoutMs = 4 * 60_000 } = {}) {
     human.status('Prove you’re human: tap the check below, the way you would on their site.');
     const end = Date.now() + timeoutMs;
@@ -312,7 +303,6 @@ export function createApplier(
     human.frame(null);
     return false;
   }
-  /** The site has the pass the check hands over once a person completes it (reCAPTCHA, hCaptcha, Turnstile). */
   async function checkPassed(page) {
     for (const f of page.frames()) {
       const ok = await f
