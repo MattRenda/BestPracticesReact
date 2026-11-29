@@ -485,3 +485,18 @@ test('the same title in a different city is a different opening, not a re-post',
   assert.equal(sw.application.state, 'queued');
   db.prepare("UPDATE applications SET state = 'canceled' WHERE dev_id = ?").run(uid);
 });
+
+test('Remove takes an unsent application off the list; a sent one can’t be removed', async () => {
+  const dev = client();
+  await dev.signIn('remove@example.com');
+  await dev.req('PUT', '/profile', { ...PROFILE, name: 'Re Move', phone: '916-555-0113', work_authorized: 'yes', needs_sponsorship: 'no', us_citizen: 'yes' });
+  const uid = db.prepare("SELECT id FROM users WHERE email = 'remove@example.com'").get().id;
+  const waiting = db.prepare("INSERT INTO applications (dev_id, role_id, state, missing) VALUES (?, ?, 'needs_you', '[\"Why us?\"]')").run(uid, roleId('?extra=1')).lastInsertRowid;
+  const sent = db.prepare("INSERT INTO applications (dev_id, role_id, state) VALUES (?, ?, 'submitted')").run(uid, roleId('?office=1')).lastInsertRowid;
+  assert.equal((await dev.req('DELETE', `/applications/${waiting}`)).status, 204);
+  assert.equal((await dev.req('DELETE', `/applications/${sent}`)).status, 409);
+  const list = (await dev.req('GET', '/applications')).body;
+  assert.ok(!list.some((a) => a.id === Number(waiting)), 'removed');
+  assert.ok(list.some((a) => a.id === Number(sent)), 'the sent one stays');
+  db.prepare("UPDATE applications SET state = 'canceled' WHERE dev_id = ?").run(uid);
+});

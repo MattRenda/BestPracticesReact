@@ -21,6 +21,17 @@ export function Applications({ onChange }: { onChange: () => void }) {
     return () => clearInterval(t)
   }, [load])
 
+  async function remove(a: Application) {
+    try {
+      await api.cancelApplication(a.id)
+      setToast(`Removed ${a.startup_name}`)
+      load()
+      onChange()
+    } catch (e) {
+      setToast((e as Error).message)
+    }
+  }
+
   const needsYou = apps?.filter((a) => a.state === 'needs_you') ?? []
   const toReview = apps?.filter((a) => a.state === 'review') ?? []
   const rest = apps?.filter((a) => a.state !== 'needs_you' && a.state !== 'review') ?? []
@@ -64,16 +75,17 @@ export function Applications({ onChange }: { onChange: () => void }) {
           }}
         />
       )}
-      {toReview.length > 0 && <AppList title="Ready to check" note="HireMe filled these out. Check each one and send it." apps={toReview} onOpen={setOpenApp} />}
+      {toReview.length > 0 && <AppList title="Ready to check" note="HireMe filled these out. Check each one and send it." apps={toReview} onOpen={setOpenApp} onRemove={remove} />}
       {needsYou.length > 0 && (
         <AppList
           title={questions.length ? 'Waiting on you' : 'Needs you'}
           note={questions.length ? 'These go out once the questions above are answered.' : 'Tap one to see what happened.'}
           apps={needsYou}
           onOpen={setOpenApp}
+          onRemove={remove}
         />
       )}
-      {rest.length > 0 && <AppList title={needsYou.length || toReview.length ? 'Everything else' : ''} apps={rest} onOpen={setOpenApp} />}
+      {rest.length > 0 && <AppList title={needsYou.length || toReview.length ? 'Everything else' : ''} apps={rest} onOpen={setOpenApp} onRemove={remove} />}
       {rest.some((a) => a.state === 'failed') && (
         <p className="clear-row">
           <button
@@ -173,7 +185,10 @@ function AnswerOnce({ questions, waiting, onDone }: { questions: string[]; waiti
   )
 }
 
-function AppList({ title, note, apps, onOpen }: { title: string; note?: string; apps: Application[]; onOpen: (a: Application) => void }) {
+/** Not sent yet, so it can be taken off the list (the record stays, so it isn't applied to later). */
+const REMOVABLE: Application['state'][] = ['queued', 'needs_you', 'failed', 'review']
+
+function AppList({ title, note, apps, onOpen, onRemove }: { title: string; note?: string; apps: Application[]; onOpen: (a: Application) => void; onRemove: (a: Application) => void }) {
   return (
     <section className="saved">
       {title && <h2>{title}</h2>}
@@ -192,6 +207,11 @@ function AppList({ title, note, apps, onOpen }: { title: string; note?: string; 
                 {a.human_check && <span className="pill wait">Prove you’re human</span>}
               </span>
             </button>
+            {REMOVABLE.includes(a.state) && (
+              <button type="button" className="link-btn row-remove" onClick={() => onRemove(a)} aria-label={`Remove the application to ${a.startup_name}`}>
+                Remove
+              </button>
+            )}
           </li>
         ))}
       </ul>
