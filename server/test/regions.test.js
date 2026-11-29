@@ -29,3 +29,25 @@ test('a developer sees a region’s roles only when based there', () => {
   assert.equal(livesInRegion('Santiago, Chile', ['latam']), true);
   assert.equal(livesInRegion('Lincoln, CA', null), true);
 });
+
+test('anything outside the US is filtered for a US developer: cities and foreign-currency pay too', () => {
+  const out = (role) => !livesInRegion('Rocklin, CA', regionLimit(role));
+  for (const role of [
+    { title: 'Product Engineer (all levels)', location: 'Remote; London', description: 'Range based on experience and location £75K - £200K' },
+    { title: 'Engineer', location: 'Berlin' },
+    { title: 'Engineer', location: 'Toronto, ON' },
+    { title: 'Engineer', location: 'Bengaluru' },
+    { title: 'Engineer', location: 'Remote', description: 'Salary: €60,000 - €80,000' },
+  ])
+    assert.ok(out(role), JSON.stringify(role));
+  for (const role of [
+    { title: 'Engineer', location: 'Remote', description: 'Salary $150k-$180k. We also have an office in London.' },
+    { title: 'Engineer', location: 'New York or London' },
+    { title: 'Engineer', location: 'Dublin, CA' },
+    { title: 'Engineer', location: 'Paris, TX' },
+    { title: 'Engineer', location: 'Waterloo, IA' },
+    { title: 'Engineer', location: 'Remote' },
+  ])
+    assert.ok(!out(role), JSON.stringify(role));
+  assert.equal(livesInRegion('London, UK', regionLimit({ title: 'Engineer', location: 'Remote; London' })), true, 'someone in London still sees it');
+});

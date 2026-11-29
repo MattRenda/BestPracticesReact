@@ -8,6 +8,14 @@ const COUNTRIES = {
   apac: ['india', 'pakistan', 'bangladesh', 'sri lanka', 'philippines', 'vietnam', 'indonesia', 'malaysia', 'singapore', 'thailand', 'japan', 'korea', 'china', 'taiwan', 'hong kong', 'australia', 'new zealand'],
   canada: ['canada'],
 };
+// Major cities outside the US, by group. ("Dublin, CA" or "Paris, TX" stay US: a US state wins.)
+const CITIES = {
+  europe: ['london', 'manchester', 'edinburgh', 'glasgow', 'bristol', 'cambridge, uk', 'oxford, uk', 'dublin', 'cork', 'berlin', 'munich', 'münchen', 'hamburg', 'frankfurt', 'cologne', 'paris', 'lyon', 'amsterdam', 'rotterdam', 'utrecht', 'the hague', 'eindhoven', 'barcelona', 'madrid', 'valencia', 'lisbon', 'porto', 'milan', 'rome', 'turin', 'zurich', 'zürich', 'geneva', 'lausanne', 'basel', 'vienna', 'prague', 'warsaw', 'krakow', 'kraków', 'wroclaw', 'wrocław', 'stockholm', 'gothenburg', 'copenhagen', 'oslo', 'helsinki', 'tallinn', 'riga', 'vilnius', 'brussels', 'antwerp', 'bucharest', 'cluj', 'sofia', 'kyiv', 'kiev', 'lviv', 'athens', 'budapest', 'belgrade', 'zagreb', 'ljubljana', 'bratislava', 'luxembourg'],
+  mea: ['tel aviv', 'jerusalem', 'haifa', 'dubai', 'abu dhabi', 'riyadh', 'doha', 'istanbul', 'ankara', 'cairo', 'lagos', 'nairobi', 'cape town', 'johannesburg', 'accra', 'casablanca'],
+  apac: ['bangalore', 'bengaluru', 'mumbai', 'delhi', 'new delhi', 'hyderabad', 'pune', 'chennai', 'gurgaon', 'gurugram', 'noida', 'kolkata', 'ahmedabad', 'karachi', 'lahore', 'dhaka', 'colombo', 'singapore', 'tokyo', 'osaka', 'seoul', 'shanghai', 'beijing', 'shenzhen', 'hangzhou', 'hong kong', 'taipei', 'sydney', 'melbourne', 'brisbane', 'perth', 'auckland', 'wellington', 'manila', 'jakarta', 'ho chi minh', 'hanoi', 'kuala lumpur', 'bangkok'],
+  canada: ['toronto', 'vancouver', 'montreal', 'montréal', 'ottawa', 'calgary', 'edmonton', 'waterloo', 'kitchener', 'quebec city', 'halifax', 'winnipeg', 'victoria, bc'],
+  latam: ['mexico city', 'ciudad de méxico', 'cdmx', 'guadalajara', 'monterrey', 'são paulo', 'sao paulo', 'rio de janeiro', 'florianópolis', 'florianopolis', 'belo horizonte', 'buenos aires', 'córdoba', 'bogotá', 'bogota', 'medellín', 'medellin', 'santiago', 'lima', 'montevideo', 'quito', 'san josé, costa rica', 'panama city'],
+};
 // Region words, and the country groups each one covers.
 const REGION_WORDS = [
   [/\blatam\b|\blatin america\b|\bsouth america\b|\bcentral america\b/, ['latam']],
@@ -16,6 +24,7 @@ const REGION_WORDS = [
   [/\beurope(an)?\b|\b(eu|uk)\b|\bcet\b/, ['europe']],
 ];
 const COUNTRY_RE = new RegExp(`\\b(${Object.values(COUNTRIES).flat().map((c) => c.replace(/\s+/g, '\\s+')).join('|')})\\b`, 'g');
+const CITY_RE = new RegExp(`(?<![\\w-])(${Object.values(CITIES).flat().map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')).join('|')})(?![\\w-])`, 'g');
 // Places that keep a role open to someone in the US.
 // ("us" only where it's clearly the country: "US only", "(US)", "US or Canada", "US-based", not "join us".)
 const US_OK = /\b(u\.s\.a?\.?|usa|united states|americas|north america|worldwide|global|anywhere)\b|\bus\b(?=\s*(only|or|and|\)|,|\/|-|based|$))|[(\/,]\s*us\b/;
@@ -30,6 +39,10 @@ function groupsIn(text) {
   for (const m of t.matchAll(COUNTRY_RE)) {
     const c = m[1].replace(/\s+/g, ' ');
     for (const [g, list] of Object.entries(COUNTRIES)) if (list.includes(c)) groups.add(g);
+  }
+  for (const m of t.matchAll(CITY_RE)) {
+    const c = m[1].replace(/\s+/g, ' ');
+    for (const [g, list] of Object.entries(CITIES)) if (list.includes(c)) groups.add(g);
   }
   return groups;
 }
@@ -49,7 +62,12 @@ export function regionLimit(role) {
 
   const head = `${role.title || ''} ${role.location || ''}`;
   const groups = groupsIn(head);
-  if (!groups.size) return null;
+  if (!groups.size) {
+    // Just "Remote", but paid in pounds or euros and never dollars: a role abroad.
+    const d = String(role.description || '');
+    if (!US_OK.test(lc(head)) && !US_STATES.test(lc(role.location)) && /[£€]\s?\d|\d\s?(k\s?)?(gbp|eur)\b/i.test(d) && !/(us)?\$\s?\d|\busd\b/i.test(d)) return ['abroad'];
+    return null;
+  }
   const h = lc(head);
   // "Remote (US or Canada)", "Americas", a US city: still open to the US. "Latam" in the title never is.
   if (/\blatam\b|\blatin america\b/.test(h)) return [...groups];
@@ -61,8 +79,9 @@ export function regionLimit(role) {
 export function livesInRegion(location, groups) {
   if (!groups) return true;
   const mine = groupsIn(location);
+  if (groups.includes('abroad')) return mine.size > 0; // paid in pounds/euros: only for someone based outside the US
   return groups.some((g) => mine.has(g));
 }
 
-const NAMES = { latam: 'Latin America', europe: 'Europe', mea: 'the Middle East and Africa', apac: 'Asia-Pacific', canada: 'Canada' };
+const NAMES = { latam: 'Latin America', europe: 'Europe', mea: 'the Middle East and Africa', apac: 'Asia-Pacific', canada: 'Canada', abroad: 'outside the US' };
 export const regionName = (groups) => (groups || []).map((g) => NAMES[g] || g).join(' / ');
