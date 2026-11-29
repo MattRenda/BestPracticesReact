@@ -245,7 +245,7 @@ export function createApplier(
   async function resumeFor(p, job = null) {
     if (job && p.tailor_resume !== 0) {
       const { md, tailored } = await tailorResume(env, profileResume(p, p.email), job);
-      if (tailored) return { name: `${fileBase(p)}_Resume.pdf`, type: 'application/pdf', buffer: await renderPdf(resumeHtml(md)), tailored: true };
+      if (tailored) return withPreview({ name: `${fileBase(p)}_Resume.pdf`, type: 'application/pdf', buffer: await renderPdf(resumeHtml(md)), tailored: true }, resumeHtml(md));
     }
     if (p.resume_file) {
       try {
@@ -254,7 +254,22 @@ export function createApplier(
         /* file missing — fall back to the generated one */
       }
     }
-    return { name: `${fileBase(p)}_Resume.pdf`, type: 'application/pdf', buffer: await renderPdf(resumeHtml(profileResume(p, p.email))) };
+    const html = resumeHtml(profileResume(p, p.email));
+    return withPreview({ name: `${fileBase(p)}_Resume.pdf`, type: 'application/pdf', buffer: await renderPdf(html) }, html);
+  }
+  /** A picture of a resume HireMe built (page width, full length), so the developer can see what went out. */
+  async function withPreview(file, html) {
+    const page = await (await getBrowser()).newPage({ viewport: { width: 816, height: 1056 } });
+    try {
+      await page.setContent(html, { waitUntil: 'load' });
+      await page.addStyleTag({ content: 'html { background: #fff } body { margin: 0; padding: 48px 60px; }' }); // the PDF's page margins
+      file.preview = await page.screenshot({ fullPage: true, type: 'jpeg', quality: 70 });
+    } catch (e) {
+      log.warn?.(`resume preview failed: ${e.message}`);
+    } finally {
+      await page.close().catch(() => {});
+    }
+    return file;
   }
   /** Documents they uploaded for forms (transcript, portfolio…), ready to attach: [{kind, name, type, data}]. */
   function documentsFor(p) {
@@ -647,7 +662,7 @@ export function createApplier(
         for (let i = 0; i < 3 && !SUCCESS.test(await pageText(page)); i++) await sleep(1000);
         if (SUCCESS.test(await pageText(page))) [state, error, missing] = ['submitted', '', []];
       }
-      return { state, error, missing, answers, fieldsFilled, coverNote: note, screenshot: (state === 'submitted' && formShot) || (await shot(page)) };
+      return { state, error, missing, answers, fieldsFilled, coverNote: note, screenshot: (state === 'submitted' && formShot) || (await shot(page)), resumeSent: resume };
     };
     try {
       await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 });
@@ -857,6 +872,15 @@ export function createApplier(
       shotName = `${app.id}.jpg`;
       writeFileSync(path.join(shotsDir, shotName), r.screenshot);
     }
+    // The resume that went out (or will, for one waiting on review): the PDF, and a picture of it when HireMe built it.
+    if (r.resumeSent?.buffer) {
+      const pdf = `${app.id}-resume.pdf`;
+      writeFileSync(path.join(shotsDir, pdf), Buffer.from(r.resumeSent.buffer));
+      let pic = null;
+      if (r.resumeSent.preview) writeFileSync(path.join(shotsDir, (pic = `${app.id}-resume.jpg`)), r.resumeSent.preview);
+      else rmSync(path.join(shotsDir, `${app.id}-resume.jpg`), { force: true });
+      db.prepare('UPDATE applications SET resume_pdf = ?, resume_shot = ? WHERE id = ?').run(pdf, pic, app.id);
+    }
     db.prepare(
       `UPDATE applications SET state = ?, error = ?, missing = ?, answers = ?, cover_note = ?, screenshot = COALESCE(?, screenshot),
          updated_at = datetime('now'), submitted_at = CASE WHEN ? = 'submitted' THEN datetime('now') ELSE submitted_at END
@@ -942,13 +966,14 @@ export function createApplier(
     const answer = async (question, options, short) => savedAnswer(profile, question) || (await answerFor(profile, job, question, options, short));
     if (profile.review_first && !app.approved)
       return { state: 'review', coverNote: note, answers: [{ question: `Goes to ${startup.name} through`, answer: startup.ats_api, source: 'api' }] };
+    const resume = await resumeFor(profile, job);
     const r = await atsApi.submit({
       system: startup.ats_api,
       key: secrets.open(startup.ats_api_key),
       board: startup.ats_api_board,
       externalId: role.external_id,
       profile,
-      resume: await resumeFor(profile, job),
+      resume,
       note,
       answer,
     });
@@ -956,7 +981,7 @@ export function createApplier(
       // Stop using a key the startup revoked; the roles fall back to their normal treatment.
       db.prepare('UPDATE startups SET ats_api_error = ? WHERE id = ?').run('The API key stopped working. Connect it again.', startup.id);
     }
-    return { ...r, coverNote: note };
+    return { ...r, coverNote: note, resumeSent: r.state === 'submitted' ? resume : null };
   }
 
   async function emailApplication({ app, role, startup, profile, job }) {
@@ -997,7 +1022,7 @@ export function createApplier(
       text,
       attachments: [{ filename: resume.name, content: Buffer.from(resume.buffer), contentType: 'application/pdf' }],
     });
-    return { state: 'submitted', coverNote: note, answers };
+    return { state: 'submitted', coverNote: note, answers, resumeSent: resume };
   }
 
   async function tick() {
@@ -1096,8 +1121,8 @@ export function createApplier(
     },
     removeFilesFor(devId, resumeFile) {
       if (resumeFile) rmSync(path.join(resumesDir, resumeFile), { force: true });
-      for (const a of db.prepare('SELECT screenshot FROM applications WHERE dev_id = ? AND screenshot IS NOT NULL').all(devId))
-        rmSync(path.join(shotsDir, a.screenshot), { force: true });
+      for (const a of db.prepare('SELECT screenshot, resume_pdf, resume_shot FROM applications WHERE dev_id = ?').all(devId))
+        for (const f of [a.screenshot, a.resume_pdf, a.resume_shot]) if (f) rmSync(path.join(shotsDir, f), { force: true });
     },
     async stop() {
       stopped = true;

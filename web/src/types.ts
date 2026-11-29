@@ -66,6 +66,8 @@ export interface Application {
   answers: { question: string; answer: string; source: 'saved' | 'drafted' | 'ai' }[]
   cover_note: string
   has_screenshot: boolean
+  has_resume?: boolean
+  has_resume_shot?: boolean
   /** Blocked by an "are you human?" check the developer can do themselves */
   human_check?: boolean
   created_at: string

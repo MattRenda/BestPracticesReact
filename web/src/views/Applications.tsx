@@ -445,6 +445,20 @@ function ApplicationSheet({ app, onClose, onChanged }: { app: Application | null
             <img src={`/api/applications/${app.id}/screenshot?v=${encodeURIComponent(app.updated_at)}`} alt="Screenshot of the application form" loading="lazy" />
           </details>
         )}
+        {app.has_resume && (
+          <details className="shot">
+            <summary>The resume HireMe {app.state === 'review' ? 'will send' : 'sent'}</summary>
+            {app.has_resume_shot && (
+              <img src={`/api/applications/${app.id}/resume-shot?v=${encodeURIComponent(app.updated_at)}`} alt="The resume sent with this application" loading="lazy" />
+            )}
+            <p className="small">
+              <a href={`/api/applications/${app.id}/resume?v=${encodeURIComponent(app.updated_at)}`} target="_blank" rel="noopener">
+                Open the PDF
+              </a>
+              {!app.has_resume_shot && <span className="muted"> (the resume you uploaded, unchanged)</span>}
+            </p>
+          </details>
+        )}
         {app.state !== 'review' && (app.answers.length > 0 || app.cover_note) && (
           <details>
             <summary>What HireMe sent</summary>

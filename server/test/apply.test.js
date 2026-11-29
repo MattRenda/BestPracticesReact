@@ -154,6 +154,11 @@ test('HireMe fills, uploads, answers and submits the form for the developer', as
   assert.ok(a.answers.some((x) => /why/i.test(x.question) && x.source === 'drafted'), 'what was sent is recorded');
   assert.match(a.cover_note, /Acme/);
   assert.equal((await dev.req('GET', `/applications/${a.id}/screenshot`)).status, 200);
+  // The resume that went out is kept with the application: their uploaded PDF here (no model, so not tailored)
+  assert.equal(a.has_resume, true);
+  assert.equal(a.has_resume_shot, false);
+  assert.equal((await dev.req('GET', `/applications/${a.id}/resume`)).status, 200);
+  assert.equal((await dev.req('GET', `/applications/${a.id}/resume-shot`)).status, 404);
 
   // Later yeses apply right away
   const r2 = (await dev.req('POST', `/deck/${roleId('?captcha=1')}`, { liked: true })).body;
@@ -542,4 +547,19 @@ test('an application that was waiting on a bare “Attach” question goes back 
   app.locals.sweepWaiting();
   const a = db.prepare('SELECT state FROM applications WHERE dev_id = ? AND role_id = ?').get(dev, role);
   assert.equal(a.state, 'queued');
+});
+
+test('a resume HireMe builds (no PDF uploaded) is kept with the application, with a picture of it', async (t) => {
+  if (!browserOk) return t.skip('no browser available');
+  const dev = client();
+  await dev.signIn('nopdf@example.com');
+  await dev.req('PUT', '/profile', { ...PROFILE, name: 'Nia Nopdf', phone: '916-555-0111', work_authorized: 'yes', needs_sponsorship: 'no', us_citizen: 'yes' });
+  await dev.req('POST', `/deck/${roleId('main')}`, { liked: true });
+  await applier.tick();
+  const a = (await dev.req('GET', '/applications')).body.find((x) => x.role_id === roleId('main'));
+  assert.equal(a.state, 'submitted', `${a.state}: ${a.error}`);
+  assert.equal(a.has_resume, true);
+  assert.equal(a.has_resume_shot, true);
+  assert.equal((await dev.req('GET', `/applications/${a.id}/resume`)).status, 200);
+  assert.equal((await dev.req('GET', `/applications/${a.id}/resume-shot`)).status, 200);
 });

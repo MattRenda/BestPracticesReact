@@ -244,6 +244,7 @@ export function openDb(file = DB_PATH) {
   `);
   // 'review': filled and waiting for the developer to say send (review_first). approved = they said send.
   addColumns('applications', [['approved', 'INTEGER NOT NULL DEFAULT 0'], ['cleared', 'INTEGER NOT NULL DEFAULT 0']]); // cleared: hidden from the list, still on record
+  addColumns('applications', [['resume_pdf', 'TEXT'], ['resume_shot', 'TEXT']]); // the resume that was sent, and a picture of it
 
   // One-time: retry applications that stopped to ask, now that HireMe answers most extra questions itself.
   if (db.prepare('PRAGMA user_version').get().user_version < 1) {

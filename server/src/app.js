@@ -524,6 +524,8 @@ export function createApp(
       answers: parse(a.answers, []),
       cover_note: a.cover_note,
       has_screenshot: !!a.screenshot,
+      has_resume: !!a.resume_pdf,
+      has_resume_shot: !!a.resume_shot,
       human_check: humanCheckable(a), // blocked by an "are you human?" check the developer can do
       created_at: a.created_at,
       updated_at: a.updated_at,
@@ -573,6 +575,20 @@ export function createApp(
       .prepare("UPDATE applications SET cleared = 1 WHERE dev_id = ? AND cleared = 0 AND state IN ('failed', 'canceled')")
       .run(req.user.id).changes;
     res.json({ cleared: n });
+  });
+
+  // The resume HireMe sent with this application: the PDF itself, and a picture of it.
+  app.get('/api/applications/:id/resume', requireRole('dev'), (req, res) => {
+    const a = ownApplication(req, res);
+    if (!a) return;
+    if (!a.resume_pdf) return res.status(404).json({ error: 'No resume saved for this application' });
+    res.type('application/pdf').set('Content-Disposition', 'inline; filename="resume.pdf"').sendFile(path.join(applier.shotsDir, a.resume_pdf));
+  });
+  app.get('/api/applications/:id/resume-shot', requireRole('dev'), (req, res) => {
+    const a = ownApplication(req, res);
+    if (!a) return;
+    if (!a.resume_shot) return res.status(404).json({ error: 'No picture of the resume' });
+    res.type('image/jpeg').sendFile(path.join(applier.shotsDir, a.resume_shot));
   });
 
   app.get('/api/applications/:id/screenshot', requireRole('dev'), (req, res) => {
