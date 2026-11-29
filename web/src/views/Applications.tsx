@@ -74,13 +74,13 @@ export function Applications({ onChange }: { onChange: () => void }) {
         />
       )}
       {rest.length > 0 && <AppList title={needsYou.length || toReview.length ? 'Everything else' : ''} apps={rest} onOpen={setOpenApp} />}
-      {rest.some((a) => ['submitted', 'self_applied', 'failed'].includes(a.state)) && (
+      {rest.some((a) => a.state === 'failed') && (
         <p className="clear-row">
           <button
             type="button"
             className="btn ghost small"
             onClick={async () => {
-              if (!window.confirm('Clear sent and finished applications from this list? HireMe keeps a record, so it never applies to the same job twice.')) return
+              if (!window.confirm('Clear the applications that didn’t go through? Sent ones stay, and HireMe keeps a record so it never applies to the same job twice.')) return
               try {
                 const r = await api.clearApplications()
                 setToast(`Cleared ${r.cleared} application${r.cleared === 1 ? '' : 's'}`)
@@ -91,9 +91,9 @@ export function Applications({ onChange }: { onChange: () => void }) {
               }
             }}
           >
-            Clear list
+            Clear ones that didn’t go through
           </button>
-          <small className="muted"> Waiting ones stay. HireMe still remembers where you applied.</small>
+          <small className="muted"> Sent and waiting ones stay.</small>
         </p>
       )}
 

@@ -441,7 +441,7 @@ test('a start date picker (Ashby, Twenty) gets a real date, as soon as possible,
   assert.ok(days > -2 && days < 3, `as soon as possible (${s.start})`);
 });
 
-test('Clear list hides finished applications but keeps the record; a re-post of a job already applied to is never applied to again', async () => {
+test('Clear hides applications that didn’t go through but keeps them on record; sent ones stay; a re-post of a job already applied to is never applied to again', async () => {
   const dev = client();
   await dev.signIn('clear@example.com');
   await dev.req('PUT', '/profile', { ...PROFILE, name: 'Cle Ar', phone: '916-555-0111', work_authorized: 'yes', needs_sponsorship: 'no', us_citizen: 'yes' });
@@ -452,6 +452,7 @@ test('Clear list hides finished applications but keeps the record; a re-post of 
   const repost = db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', 'ashby:plat-2', ' platform engineer ', 'React', ?, 'React')").run(sid, 'https://acme.example/p2').lastInsertRowid;
   db.prepare("INSERT INTO applications (dev_id, role_id, state, submitted_at) VALUES (?, ?, 'submitted', datetime('now'))").run(uid, first);
   db.prepare("INSERT INTO applications (dev_id, role_id, state, missing) VALUES (?, ?, 'needs_you', '[\"Why us?\"]')").run(uid, roleId('?extra=1'));
+  const failedId = db.prepare("INSERT INTO applications (dev_id, role_id, state, error) VALUES (?, ?, 'failed', 'Didn’t go through')").run(uid, roleId('?office=1')).lastInsertRowid;
 
   const deck = (await dev.req('GET', '/deck')).body;
   assert.ok(!deck.some((r) => r.id === Number(repost)), 'the re-post is not in the deck');
@@ -459,13 +460,15 @@ test('Clear list hides finished applications but keeps the record; a re-post of 
   assert.equal(sw.application.state, 'canceled', 'a swipe on it anyway is not applied');
   assert.match(sw.application.error, /Already applied/);
 
-  const before = (await dev.req('GET', '/applications')).body.length;
   const r = (await dev.req('POST', '/applications/clear')).body;
-  assert.equal(r.cleared, 2, 'the sent one and the skipped re-post');
+  assert.equal(r.cleared, 2, 'the failed one and the skipped re-post');
   const after = (await dev.req('GET', '/applications')).body;
-  assert.ok(after.length < before);
+  assert.ok(!after.some((a) => a.id === Number(failedId)), 'the failed one is cleared');
+  assert.ok(db.prepare('SELECT 1 FROM applications WHERE id = ?').get(failedId), 'but still on record');
+  const sent = after.find((a) => a.role_id === Number(first));
+  assert.equal(sent?.state, 'submitted', 'sent ones stay');
+  assert.ok(sent.submitted_at, 'with when they were sent');
   assert.ok(after.some((a) => a.state === 'needs_you'), 'one waiting on them stays');
-  assert.equal(db.prepare("SELECT COUNT(*) n FROM applications WHERE dev_id = ? AND role_id = ?").get(uid, first).n, 1, 'still on record');
   db.prepare("UPDATE applications SET state = 'canceled' WHERE dev_id = ?").run(uid);
 });
 

@@ -530,17 +530,20 @@ export function createApp(
       .prepare(
         `SELECT a.*, r.title, r.apply_url, r.status AS role_status, s.name AS startup_name, s.domain, s.headcount
          FROM applications a JOIN roles r ON r.id = a.role_id JOIN startups s ON s.id = r.startup_id
-         WHERE a.dev_id = ? AND a.state != 'canceled' AND (a.cleared = 0 OR a.state IN ('queued', 'running', 'needs_you', 'review'))
+         WHERE a.dev_id = ? AND a.state != 'canceled' AND (a.cleared = 0 OR a.state NOT IN ('failed', 'canceled'))
          ORDER BY a.state = 'needs_you' DESC, a.updated_at DESC LIMIT 300`,
       )
       .all(req.user.id);
     res.json(rows.map((a) => ({ ...publicApplication(a), title: a.title, apply_url: a.apply_url, role_status: a.role_status, startup_name: a.startup_name, domain: a.domain, headcount: a.headcount })));
   });
 
-  /** Clear the list: sent and finished applications are hidden but kept, so the same job is never applied to twice. */
+  /**
+   * Clear the list of ones that didn't go through: hidden but kept, so the same job is never applied to twice.
+   * Sent applications always stay (with when they went and what the form looked like).
+   */
   app.post('/api/applications/clear', requireRole('dev'), (req, res) => {
     const n = db
-      .prepare("UPDATE applications SET cleared = 1 WHERE dev_id = ? AND cleared = 0 AND state IN ('submitted', 'self_applied', 'failed', 'canceled')")
+      .prepare("UPDATE applications SET cleared = 1 WHERE dev_id = ? AND cleared = 0 AND state IN ('failed', 'canceled')")
       .run(req.user.id).changes;
     res.json({ cleared: n });
   });
