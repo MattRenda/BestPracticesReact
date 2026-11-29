@@ -1,0 +1,23 @@
+# Deploys HireMe to Fly.io (app: hireme-startups) on every push to the hireme branch.
+# Needs a repo secret named FLY_API_TOKEN — create one with: fly tokens create deploy -a hireme-startups
+name: Deploy to Fly.io
+
+on:
+  push:
+    branches: [hireme]
+  workflow_dispatch:
+
+concurrency:
+  group: fly-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy hireme-startups
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - run: flyctl deploy --remote-only
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
