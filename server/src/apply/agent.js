@@ -806,12 +806,13 @@ export function createApplier(
   }
   function kick() {
     if (autoStart) setTimeout(() => tick().catch((e) => log.error?.(e)), 0);
-    // Say in the logs whether the language model is answering, so a bad key or model isn't silent.
-    if (autoStart)
-      checkModel(env).then((r) =>
-        r.ok ? log.info?.(`[ai] ${r.model} is answering application questions`) : log.warn?.(`[ai] not in use (${r.model || 'none'}): ${r.error || 'no reply'}; open questions use templates`),
-      );
   }
+
+  // Say in the logs, once at start, whether the language model is answering, so a bad key or model isn't silent.
+  if (autoStart)
+    checkModel(env).then((r) =>
+      r.ok ? log.info?.(`[ai] ${r.model} is answering application questions`) : log.warn?.(`[ai] not in use (${r.model || 'none'}): ${r.error || 'no reply'}; open questions use templates`),
+    );
 
   // Anything left "running" from a restart goes back in the queue.
   db.prepare("UPDATE applications SET state = 'queued' WHERE state = 'running'").run();
