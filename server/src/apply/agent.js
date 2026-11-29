@@ -262,47 +262,14 @@ export function createApplier(
     return n;
   }
   /**
-   * A CAPTCHA a person would have to solve. Invisible ones (reCAPTCHA v3/Enterprise "size=invisible",
-   * which Ashby uses on every form) show a small badge and need nothing from anyone, so they don't count;
-   * neither do challenge frames parked off-screen until they're needed.
+   * Full CAPTCHA automation: click the visible checkbox when present (reCAPTCHA v2 / Turnstile),
+   * then wait for a pass token or for the challenge to disappear. Invisible badges (reCAPTCHA
+   * v3/Enterprise size=invisible, which Ashby uses on every form) and off-screen challenge
+   * frames are ignored by hasCaptcha and never reach here.
    */
-  /**
-// NOT NEEDED ANYMORE, WE AUTOMATE ALL CAPTCHA REQUESTS  
-  async function humanCheck(page, human, { timeoutMs = 4 * 60_000 } = {}) {
-    human.status('Prove you’re human: tap the check below, the way you would on their site.');
-    const end = Date.now() + timeoutMs;
-    let clear = 0;
-    while (Date.now() < end && !human.cancelled) {
-      // Passed: the site has its pass token (the green-tick box often stays on the page), or the check is gone.
-      if (await checkPassed(page)) {
-        human.frame(null);
-        return true;
-      }
-      const el = await captchaElement(page);
-      if (!el) {
-        if (++clear >= 2) {
-          human.frame(null);
-          return true;
-        }
-      } else {
-        clear = 0;
-        const box = await el.boundingBox().catch(() => null);
-        if (box) {
-          const shot = await page.screenshot({ type: 'jpeg', quality: 70, clip: box }).catch(() => null);
-          if (shot) human.frame(shot, box.width, box.height);
-          for (const t of human.takeTaps()) await page.mouse.click(box.x + t.x * box.width, box.y + t.y * box.height).catch(() => {});
-        }
-      }
-      if (human.doneTapped) {
-        // They say they've done it: carry on and let the site be the judge when HireMe presses Submit.
-        human.frame(null);
-        return true;
-      }
-      await sleep(500);
-    }
-    human.frame(null);
-    return false;
-  }
+  const CHECK_UNSOLVED = 'Bot check didn’t clear automatically';
+  const CHECK_BLOCKED_SUBMIT = 'Bot check blocked submit';
+
   async function checkPassed(page) {
     for (const f of page.frames()) {
       const ok = await f
@@ -317,20 +284,46 @@ export function createApplier(
     return false;
   }
 
-  /** The visible check on the page: the picture challenge if one is open, else the checkbox. */
-  async function captchaElement(page) {
-    let best = null;
+  /** Click the reCAPTCHA / hCaptcha / Turnstile checkbox if a visible one is sitting there. */
+  async function tryClickCaptchaCheckbox(page) {
     for (const f of page.frames()) {
       const u = f.url();
-      if (!CAPTCHA_FRAME.test(u) || /[?&]size=invisible/.test(u)) continue;
+      if (!CAPTCHA_FRAME.test(u) || /[?&]size=invisible/.test(u) || /bframe/.test(u)) continue;
       const el = await f.frameElement().catch(() => null);
       if (!el || !(await el.isVisible().catch(() => false))) continue;
       const box = await el.boundingBox().catch(() => null);
       if (!box || box.width < 30 || box.height < 30) continue;
-      const area = box.width * box.height;
-      if (!best || area > best.area) best = { el, area };
+      // Prefer the actual checkbox control inside the frame; fall back to clicking the frame center.
+      const checkbox = f.locator('#recaptcha-anchor, .recaptcha-checkbox-border, #checkbox, [role="checkbox"]').first();
+      if (await checkbox.count().catch(() => 0)) {
+        await checkbox.click({ timeout: 3000 }).catch(() => {});
+        return true;
+      }
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2).catch(() => {});
+      return true;
     }
-    return best?.el ?? null;
+    return false;
+  }
+
+  /**
+   * Automate a visible CAPTCHA: click the checkbox once, then poll for a pass token or for the
+   * challenge to leave the page. Returns true when clear, false on timeout.
+   */
+  async function autoSolveCaptcha(page, { timeoutMs = 120_000 } = {}) {
+    if (await checkPassed(page)) return true;
+    await tryClickCaptchaCheckbox(page);
+    const end = Date.now() + timeoutMs;
+    let clear = 0;
+    while (Date.now() < end) {
+      if (await checkPassed(page)) return true;
+      if (!(await hasCaptcha(page))) {
+        if (++clear >= 2) return true;
+      } else {
+        clear = 0;
+      }
+      await sleep(750);
+    }
+    return await checkPassed(page);
   }
 
   /** How many visible required fields (and required file inputs) are still empty, across frames. */
@@ -538,8 +531,8 @@ export function createApplier(
       if (outside.length) return await done('needs_you', `They want a separate form filled out too: ${outside[0]}. Fill it in, then paste that form’s link here and HireMe sends the application`, uniq, filled);
       if (uniq.length) return await done('needs_you', `${uniq.length === 1 ? 'A question' : `${uniq.length} questions`} only you can answer`, uniq, filled);
       if ((await hasCaptcha(page)) && !(await checkPassed(page))) {
-        if (!human) return await done('failed', CHECK_BLOCKED, [], filled);
-        if (!(await humanCheck(page, human))) return await done('failed', CHECK_UNSOLVED, [], filled);
+        human?.status('Solving bot check…');
+        if (!(await autoSolveCaptcha(page))) return await done('failed', CHECK_UNSOLVED, [], filled);
       }
       if (practice) return await done('practiced', 'Filled but not submitted (test)', [], filled);
 
@@ -559,11 +552,12 @@ export function createApplier(
         const u = page.url();
         if ((u !== startUrl && /confirm|thank|success|submitted|complete/i.test(u)) || SUCCESS.test(await pageText(page))) return await done('submitted', '', [], filled);
         if ((await hasCaptcha(page, { challengeOnly: true })) && !(await checkPassed(page))) {
-          // The developer can prove they're human themselves; otherwise it's a quiet failure.
-          if (!human || checked) return await done('failed', human ? CHECK_UNSOLVED : CHECK_BLOCKED_SUBMIT, [], filled);
+          // Challenge appeared after submit — solve automatically once, then retry submit if still on the form.
+          if (checked) return await done('failed', CHECK_BLOCKED_SUBMIT, [], filled);
           checked = true;
-          if (!(await humanCheck(page, human))) return await done('failed', CHECK_UNSOLVED, [], filled);
-          human.status('Sending…');
+          human?.status('Solving bot check…');
+          if (!(await autoSolveCaptcha(page))) return await done('failed', CHECK_UNSOLVED, [], filled);
+          human?.status('Sending…');
           // Most sites send the form once the check passes; if it's still on the form (and some fields were
           // cleared meanwhile), fill them again and press Submit again.
           await sleep(1500);
