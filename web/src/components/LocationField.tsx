@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { guessLocation, locationNote, preciseLocation } from '../location'
+import { locationNote, preciseLocation } from '../location'
 
 /**
- * A "City, State" box that fills itself in when it's empty (device location if allowed, else the connection's
- * city), with a "Use my location" button to redo it. Whatever the developer types wins.
+ * A "City, State" box that fills itself in from the device's location when it's empty (if the browser allows),
+ * with a "Use my location" button to redo it. Whatever the developer types wins.
  */
 export function LocationField({
   value,
@@ -23,8 +23,7 @@ export function LocationField({
     latest.current = { value, onChange }
   })
 
-  // Prefill once when the box is empty. The connection's city is quick but can be a town off (it's where the
-  // internet provider is), so the device's location replaces it when the browser allows (it asks once, right
+  // Prefill once when the box is empty, from the device's location when the browser allows (it asks once, right
   // at this question). Nothing typed by the developer is ever replaced.
   useEffect(() => {
     if (latest.current.value) return
@@ -37,9 +36,6 @@ export function LocationField({
       latest.current.onChange(place)
       setNote(why)
     }
-    guessLocation().then((place) => {
-      if (!auto) fill(place, 'Filled in from your connection. Change it if it’s off.')
-    })
     ;(async () => {
       const state = await navigator.permissions
         ?.query({ name: 'geolocation' })
