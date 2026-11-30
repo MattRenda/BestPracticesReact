@@ -57,51 +57,89 @@ test('tailorResume uses the model’s version when it passes, and the original w
   srv.close();
 });
 
-import { faithfulToSource, resumeHeader, prettyPhone, properSkill } from '../src/apply/resume.js';
-import { tailorResumeFromText } from '../src/apply/ai.js';
+import { checkUnitRewrite, prettyPhone, properSkill } from '../src/apply/resume.js';
+import { tailorUnits } from '../src/apply/ai.js';
+import { applyRewrites, extractUnits } from '../src/apply/pdf-tailor.js';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const pdfTextSample = `Dana Dev dana@example.com 555 010 0000
-Experience Developer State of California 2019 present Maintain a Node.js API serving 2M requests a day
-Built React forms for a public site Education B.S. Computer Science Sac State 2017 Skills React Node.js Unity Postgres`;
-const header = resumeHeader(profile, 'dana@example.com');
-const fromPdf = `${header.join('\n')}
-## Summary
-Full-stack developer building React forms and Node.js APIs for public sites.
-## Experience
-### Developer — State of California (2019 – present)
-- Built React forms for a public site
-- Maintain a Node.js API serving 2M requests a day
-## Education
-### B.S. Computer Science — Sac State (2017)
-## Skills
-React, Postgres, Node.js, Unity`;
+const FIXTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'resume-classic.pdf');
+let pymupdf = true;
+try {
+  execFileSync(process.env.PYTHON || 'python3', ['-c', 'import pymupdf']);
+} catch {
+  pymupdf = false;
+}
 
-test('a resume rebuilt from the uploaded PDF must come from that PDF: no new numbers, tech, jobs or schools', () => {
-  assert.ok(faithfulToSource(pdfTextSample, fromPdf));
-  assert.equal(faithfulToSource(pdfTextSample, fromPdf.replace('2M requests', '3M requests')), false, 'changed number');
-  assert.equal(faithfulToSource(pdfTextSample, fromPdf.replace('React, Postgres', 'React, TypeScript, Postgres')), false, 'added tech');
-  assert.equal(faithfulToSource(pdfTextSample, fromPdf.replace('### Developer — State of California', '### Staff Engineer — Google')), false, 'invented job');
-  assert.equal(faithfulToSource(pdfTextSample, `${header.join('\n')}\nJust a paragraph.`), false, 'not a resume');
+test('a rewrite of one paragraph of their own resume goes in only if it adds nothing and fits', () => {
+  const resumeText = 'Rebuilt legacy pages in React and TypeScript, cutting page load time by 40 percent. Skills React, TypeScript, Node.js, CSS';
+  const bullet = { id: 'p0-8', kind: 'bullet', locked: false, max_chars: 100, text: 'Rebuilt legacy pages in React and TypeScript, cutting page load time by 40 percent.' };
+  const skills = { id: 'p0-19', kind: 'list', locked: false, max_chars: 60, text: 'React, TypeScript, Node.js, CSS' };
+  assert.equal(checkUnitRewrite(bullet, 'Cut page load time 40 percent by rebuilding legacy pages in React and TypeScript.', resumeText), '');
+  assert.equal(checkUnitRewrite(bullet, 'Cut page load time 60 percent by rebuilding legacy pages in React.', resumeText), 'new number');
+  assert.equal(checkUnitRewrite(bullet, 'Rebuilt legacy pages in React, TypeScript and GraphQL for 40 percent faster loads.', resumeText), 'new technology');
+  assert.equal(checkUnitRewrite(bullet, 'x'.repeat(101), resumeText), 'too long');
+  assert.equal(checkUnitRewrite(bullet, 'Rebuilt pages.', resumeText), 'too short');
+  assert.equal(checkUnitRewrite({ ...bullet, locked: true }, bullet.text, resumeText), 'locked');
+  assert.equal(checkUnitRewrite(skills, 'TypeScript, React, CSS, Node.js', resumeText), '');
+  assert.equal(checkUnitRewrite(skills, 'TypeScript, React, Node.js', resumeText), 'changed the skills');
 });
 
-test('tailorResumeFromText puts HireMe’s header on top and returns nothing when the check fails', async () => {
-  let reply = fromPdf.split('\n').slice(2).join('\n');
+test('their own PDF: names, contact, job lines and headings are locked; summary, bullets and skills can change', async (t) => {
+  if (!pymupdf) return t.skip('PyMuPDF not installed');
+  const { units, text } = await extractUnits(FIXTURE);
+  const find = (s) => units.find((u) => u.text.startsWith(s));
+  assert.ok(/MATTHEW RENDA/.test(text));
+  for (const s of ['MATTHEW RENDA', 'Roseville, CA', 'Summary', 'Lead Software Engineer, State of California', '2017 – Present', 'B.S. Computer Science']) assert.equal(find(s)?.locked, true, s);
+  assert.equal(find('Full-stack software engineer')?.kind, 'para');
+  assert.equal(find('Rebuilt legacy pages')?.kind, 'bullet');
+  assert.equal(find('React, TypeScript, JavaScript')?.kind, 'list');
+  for (const s of ['Full-stack software engineer', 'Rebuilt legacy pages', 'React, TypeScript, JavaScript']) assert.equal(find(s).locked, false, s);
+});
+
+test('rewrites go into their own PDF in place: old wording removed from the text, new wording in, the rest untouched', async (t) => {
+  if (!pymupdf) return t.skip('PyMuPDF not installed');
+  const { units } = await extractUnits(FIXTURE);
+  const id = (s) => units.find((u) => u.text.startsWith(s)).id;
+  const out = path.join(mkdtempSync(path.join(tmpdir(), 'tailor-')), 'out.pdf');
+  const r = await applyRewrites(FIXTURE, out, {
+    [id('Full-stack software engineer')]: 'Full-stack engineer with 10+ years of experience building fast, public-facing React and Node.js applications. I care about clean interfaces and shipping work real people rely on.',
+    [id('React, TypeScript, JavaScript')]: 'TypeScript, React, Next.js, Node.js, Postgres, JavaScript, CSS, Unity',
+    [id('Lead Software Engineer')]: 'Staff Engineer, Google',
+  });
+  assert.equal(r.applied.length, 2);
+  assert.deepEqual(r.skipped.map((x) => x.reason), ['locked']);
+  const after = (await extractUnits(out)).text.replace(/\s+/g, ' ');
+  assert.ok(after.includes('fast, public-facing React and Node.js applications'));
+  assert.ok(!after.includes('building public-facing web applications'), 'the old summary is gone from the text, not just covered');
+  assert.ok(after.includes('TypeScript, React, Next.js, Node.js, Postgres'));
+  assert.ok(after.includes('Lead Software Engineer, State of California') && !after.includes('Google'));
+});
+
+test('tailorUnits asks only about paragraphs it may change and keeps answers for real ids', async () => {
+  const units = [
+    { id: 'p0-0', kind: 'para', locked: true, text: 'MATTHEW RENDA' },
+    { id: 'p0-3', kind: 'para', locked: false, max_chars: 200, text: 'Full-stack engineer.' },
+  ];
+  let asked = '';
   const srv = createServer((req, res) => {
-    req.resume();
+    let b = '';
+    req.on('data', (c) => (b += c));
     req.on('end', () => {
+      asked = JSON.parse(b).messages.at(-1).content;
       res.setHeader('content-type', 'application/json');
-      res.end(JSON.stringify({ message: { role: 'assistant', content: reply } }));
+      res.end(JSON.stringify({ message: { role: 'assistant', content: 'Here you go: {"p0-3": "Full-stack React engineer.", "p9-9": "nope"}' } }));
     });
   });
   await new Promise((r) => srv.listen(0, r));
-  const env = { OLLAMA_URL: `http://127.0.0.1:${srv.address().port}` };
-  const text = pdfTextSample.repeat(2);
-  const check = (m) => faithfulToSource(text, m);
-  assert.equal(await tailorResumeFromText(env, text, header, job, check), fromPdf);
-  reply = `# Someone Else\n${reply}`;
-  assert.equal(await tailorResumeFromText(env, text, header, job, check), fromPdf, 'a name line from the model is dropped');
-  reply = reply.replace('2M requests', '9M requests');
-  assert.equal(await tailorResumeFromText(env, text, header, job, check), '');
+  const out = await tailorUnits({ OLLAMA_URL: `http://127.0.0.1:${srv.address().port}` }, units, job);
+  assert.deepEqual(out, { 'p0-3': 'Full-stack React engineer.' });
+  assert.match(asked, /\[p0-0\] LOCKED: MATTHEW RENDA/);
+  assert.match(asked, /\[p0-3\] para, max 200 characters/);
+  assert.deepEqual(await tailorUnits({}, units, job), {});
   srv.close();
 });
 
@@ -111,4 +149,42 @@ test('the resume spells phones and skills the usual way', () => {
   assert.equal(properSkill('next.js'), 'Next.js');
   assert.equal(properSkill('typescript'), 'TypeScript');
   assert.equal(properSkill('Godot'), 'Godot');
+});
+
+test('an application gets their own PDF reworded in place, with a picture; a failed check leaves it as uploaded', async (t) => {
+  if (!pymupdf) return t.skip('PyMuPDF not installed');
+  const { openDb } = await import('../src/db.js');
+  const { createApplier } = await import('../src/apply/agent.js');
+  const { copyFileSync } = await import('node:fs');
+  const { units } = await extractUnits(FIXTURE);
+  const summary = units.find((u) => u.text.startsWith('Full-stack software engineer')).id;
+  let reply = { [summary]: 'Full-stack engineer with 10+ years of experience building fast, public-facing React and Node.js applications. I care about clean interfaces and shipping work real people rely on.' };
+  const srv = createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ message: { role: 'assistant', content: JSON.stringify(reply) } }));
+    });
+  });
+  await new Promise((r) => srv.listen(0, r));
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'hireme-own-'));
+  const applier = createApplier(openDb(':memory:'), { dataDir, autoStart: false, env: { OLLAMA_URL: `http://127.0.0.1:${srv.address().port}` }, log: { info() {}, warn() {}, error() {} } });
+  copyFileSync(FIXTURE, path.join(applier.resumesDir, 'own.pdf'));
+  const p = { name: 'Matthew Renda', email: 'm@example.com', resume_file: 'own.pdf', resume_name: 'Matthew_Renda_Resume.pdf', skills: 'React', links: {} };
+
+  const r = await applier.resumeFor(p, job);
+  assert.equal(r.tailored, true);
+  assert.equal(r.name, 'Matthew_Renda_Resume.pdf', 'keeps their file name');
+  assert.ok(r.preview?.length > 1000, 'a picture of it');
+  const out = path.join(dataDir, 'check.pdf');
+  (await import('node:fs')).writeFileSync(out, r.buffer);
+  assert.ok((await extractUnits(out)).text.includes('fast, public-facing React and Node.js'));
+
+  reply = { [summary]: 'Full-stack engineer with 15 years building React apps.' }; // a number that isn't theirs
+  const same = await applier.resumeFor(p, job);
+  assert.equal(same.tailored, undefined);
+  assert.ok(same.preview?.length > 1000, 'their PDF as uploaded, still with a picture');
+  assert.equal(Buffer.compare(same.buffer, (await import('node:fs')).readFileSync(FIXTURE)), 0);
+  await applier.stop();
+  srv.close();
 });

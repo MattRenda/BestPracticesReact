@@ -6,12 +6,13 @@
 // answers (work authorization, sponsorship, salary, start date, demographics…). Those come back to the
 // developer as "needs you", and their answers are saved so the next form that asks gets them automatically.
 import { languageOf, LANGUAGE_NAMES } from '../lang.js';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkModel, coverNote, draftAnswer, FACTUAL, pickCaptchaTiles, tailorResume, tailorResumeFromText } from './ai.js';
-import { faithfulToSource, letterHtml, profileResume, resumeHeader, resumeHtml } from './resume.js';
-import { pdfText } from '../resume-parse.js';
+import { checkModel, coverNote, draftAnswer, FACTUAL, pickCaptchaTiles, tailorResume, tailorUnits } from './ai.js';
+import { checkUnitRewrite, letterHtml, profileResume, resumeHtml } from './resume.js';
+import { applyRewrites, extractUnits, previewPdf } from './pdf-tailor.js';
 import { autoAnswer } from './answers.js';
 import { regionLimit, livesInRegion, regionName } from '../regions.js';
 
@@ -244,29 +245,69 @@ export function createApplier(
    * PDF they uploaded, else one built from the profile. `tailored` says which.
    */
   async function resumeFor(p, job = null) {
-    if (job && p.tailor_resume !== 0 && p.resume_file) {
-      // Their own resume is the fuller source: tailor from its text, checked against that text.
+    if (p.resume_file) {
+      const own = path.join(resumesDir, p.resume_file);
+      let buffer;
       try {
-        const own = readFileSync(path.join(resumesDir, p.resume_file));
-        const { text } = await pdfText(own);
-        const md = await tailorResumeFromText(env, text, resumeHeader(p, p.email), job, (m) => faithfulToSource(text, m, p.skills));
-        if (md) return withPreview({ name: `${fileBase(p)}_Resume.pdf`, type: 'application/pdf', buffer: await renderPdf(resumeHtml(md)), tailored: true }, resumeHtml(md));
-      } catch (e) {
-        log.warn?.(`tailoring from the uploaded resume failed: ${e.message}`);
+        buffer = readFileSync(own);
+      } catch {
+        buffer = null; // file missing — fall back to the generated one
       }
-    } else if (job && p.tailor_resume !== 0) {
+      if (buffer) {
+        const name = p.resume_name || `${fileBase(p)}_Resume.pdf`;
+        if (job && p.tailor_resume !== 0) {
+          const tailored = await tailorOwnPdf(p, own, job).catch((e) => (log.warn?.(`tailoring the uploaded resume failed: ${e.message}`), null));
+          if (tailored) return { name, type: 'application/pdf', ...tailored, tailored: true };
+        }
+        return { name, type: 'application/pdf', buffer, preview: await pdfPicture(own) };
+      }
+    }
+    if (job && p.tailor_resume !== 0) {
       const { md, tailored } = await tailorResume(env, profileResume(p, p.email), job);
       if (tailored) return withPreview({ name: `${fileBase(p)}_Resume.pdf`, type: 'application/pdf', buffer: await renderPdf(resumeHtml(md)), tailored: true }, resumeHtml(md));
     }
-    if (p.resume_file) {
-      try {
-        return { name: p.resume_name || `${fileBase(p)}_Resume.pdf`, type: 'application/pdf', buffer: readFileSync(path.join(resumesDir, p.resume_file)) };
-      } catch {
-        /* file missing — fall back to the generated one */
-      }
-    }
     const html = resumeHtml(profileResume(p, p.email));
     return withPreview({ name: `${fileBase(p)}_Resume.pdf`, type: 'application/pdf', buffer: await renderPdf(html) }, html);
+  }
+  /**
+   * Their own PDF, reworded for the job in place (same layout and fonts): {buffer, preview}, or null when no
+   * paragraph could be changed. Each rewrite must pass checkUnitRewrite; the rest keep their wording.
+   */
+  async function tailorOwnPdf(p, pdfPath, job) {
+    const { units, text } = await extractUnits(pdfPath);
+    const proposed = await tailorUnits(env, units, job);
+    const ok = {};
+    for (const [id, t] of Object.entries(proposed)) {
+      const unit = units.find((u) => u.id === id);
+      if (t.trim() === unit?.text) continue;
+      const why = checkUnitRewrite(unit, t, text, p.skills);
+      if (why) log.info?.(`[resume] kept ${id} as written: ${why}`);
+      else ok[id] = t;
+    }
+    if (!Object.keys(ok).length) return null;
+    const tmp = mkdtempSync(path.join(tmpdir(), 'hireme-resume-'));
+    try {
+      const out = path.join(tmp, 'tailored.pdf');
+      const { applied } = await applyRewrites(pdfPath, out, ok);
+      if (!applied.length) return null;
+      return { buffer: readFileSync(out), preview: await pdfPicture(out) };
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+  /** A picture of a PDF's first page, or null. */
+  async function pdfPicture(pdfPath) {
+    const tmp = mkdtempSync(path.join(tmpdir(), 'hireme-shot-'));
+    try {
+      const jpg = path.join(tmp, 'page.jpg');
+      await previewPdf(pdfPath, jpg);
+      return readFileSync(jpg);
+    } catch (e) {
+      log.warn?.(`resume picture failed: ${e.message}`);
+      return null;
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   }
   /** A picture of a resume HireMe built (page width, full length), so the developer can see what went out. */
   async function withPreview(file, html) {
@@ -1091,6 +1132,7 @@ export function createApplier(
     enqueue,
     tick,
     applyTo,
+    resumeFor,
     limitFor,
     resumesDir,
     shotsDir,

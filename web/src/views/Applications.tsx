@@ -455,7 +455,7 @@ function ApplicationSheet({ app, onClose, onChanged }: { app: Application | null
               <a href={`/api/applications/${app.id}/resume?v=${encodeURIComponent(app.updated_at)}`} target="_blank" rel="noopener">
                 Open the PDF
               </a>
-              {!app.has_resume_shot && <span className="muted"> (the resume you uploaded, unchanged)</span>}
+              <span className="muted"> · {app.answers.some((x) => x.question === 'Resume') ? 'reworded for this role' : 'as you wrote it'}</span>
             </p>
           </details>
         )}

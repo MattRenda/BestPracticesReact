@@ -259,36 +259,35 @@ export async function tailorResume(env, md, job) {
   }
 }
 
-const FROM_TEXT_RULES = `You rebuild a developer's resume from the text of their own resume PDF (the layout is lost, so
-lines may be out of order or run together), tailored to one job. Write it in this light markdown format:
-## Summary, then ## Experience with one "### Title — Company (dates)" line per job and "- " bullets under it, then
-## Education with "### Degree — School (year)" lines if there are any, then ## Skills as one comma-separated line.
-Put any other sections the resume has (Projects, Certifications…) in the same style before Skills.
-- Use only what is in their resume text. Never add an employer, title, date, school, degree, skill, tool, number or result.
-- Keep every job, school, title and date exactly as the text gives them. Keep every bullet's claim; you may tighten wording.
-- Summary: 2-3 sentences for this role, from facts in the text. Bullets most relevant to this role first under each job.
-  Skills: the ones this role asks for first.
-- Do not write the name or contact details (HireMe adds them). No preamble, no notes, no markdown fences.`;
+const UNIT_RULES = `You tailor a developer's own resume to one job by rewording some of its paragraphs. Their resume's
+layout stays exactly as it is, so each new paragraph must fit in the same space as the old one.
+You get the resume as numbered paragraphs. LOCKED ones can't change (name, contact, job titles, companies, dates,
+schools, headings); they're there so you know the context. For the others, you may reword to fit this role:
+- A summary or profile paragraph: speak to this role, from facts in the resume only.
+- A bullet: tighten it, lead with what this role cares about, or use the job post's words for what the bullet already
+  says. Never change what it claims.
+- A skills list: the same skills, the ones this role asks for first.
+- Use only facts in the resume. Never add an employer, title, date, school, degree, skill, tool, number or result.
+- Stay within each paragraph's character limit. Change only what helps; leave the rest out of your answer.
+Reply with only a JSON object mapping paragraph ids to their new text, like {"p0-3": "…", "p0-8": "…"}.`;
 
 /**
- * The developer's own resume (the text of their uploaded PDF) rebuilt and tailored to one job, with `header`
- * (name and contact lines) on top. Returns '' when no model is set up, the call fails, or `check(md)` says the
- * result strays from their text: then their PDF goes out as is.
+ * Rewrites for the unlocked paragraphs of the developer's own resume ({id: text}), or {} when no model is set
+ * up or the call fails. Not yet checked: see checkUnitRewrite.
  */
-export async function tailorResumeFromText(env, text, header, job, check) {
-  if (!aiEnabled(env) || String(text).trim().length < 200) return '';
+export async function tailorUnits(env, units, job) {
+  if (!aiEnabled(env) || !units.some((u) => !u.locked)) return {};
+  const list = units
+    .map((u) => (u.locked ? `[${u.id}] LOCKED: ${u.text}` : `[${u.id}] ${u.kind}, max ${u.max_chars || u.text.length} characters: ${u.text}`))
+    .join('\n');
   try {
-    const body = (await callModel(env, FROM_TEXT_RULES, `Resume text:\n${String(text).slice(0, 12000)}\n\n${jobBlock(job)}\n\nThe tailored resume:`, 2400))
-      .replace(/^```\w*\n?|\n?```$/g, '')
-      .split('\n')
-      .filter((l) => !/^# /.test(l)) // a name line, if the model wrote one anyway
-      .join('\n')
-      .trim();
-    const md = `${header.join('\n')}\n${body}`;
-    return check(md) ? md : '';
+    const t = await callModel(env, UNIT_RULES, `Resume paragraphs:\n${list.slice(0, 14000)}\n\n${jobBlock(job)}\n\nYour JSON:`, 2000);
+    const m = t.match(/\{[\s\S]*\}/);
+    const out = m ? JSON.parse(m[0]) : {};
+    return Object.fromEntries(Object.entries(out).filter(([k, v]) => typeof v === 'string' && units.some((u) => u.id === k)));
   } catch (e) {
     logModelError(e);
-    return '';
+    return {};
   }
 }
 

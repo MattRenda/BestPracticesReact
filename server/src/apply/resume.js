@@ -46,25 +46,31 @@ export function profileResume(p, email) {
 }
 
 const digitsIn = (t) => new Set(String(t).match(/\d+/g) || []);
-const wordsIn = (t) => new Set(String(t).toLowerCase().match(/[a-z0-9+#.]{3,}/g) || []);
+const listItems = (t) =>
+  String(t)
+    .split(/[,;|•·]/)
+    .map((x) => x.trim().toLowerCase())
+    .filter(Boolean)
+    .sort()
+    .join('\n');
 /**
- * Checks a resume rebuilt from the text of the developer's own PDF: every number, every known technology and
- * (nearly) every word of each job/school line must come from that text. The header is HireMe's own (see
- * resumeHeader) and isn't checked.
+ * Whether a rewrite of one paragraph of the developer's own resume can go in: the paragraph isn't locked (name,
+ * contact, job/school lines, dates, headings), it fits the space, every number and known technology in it is
+ * already somewhere in their resume (or their profile's skills), and a skills list keeps the same skills.
+ * Returns '' when it can, else the reason.
  */
-export function faithfulToSource(source, md, extraSkills = '') {
-  const body = String(md).split('\n').slice(2).join('\n');
-  if (!/^## /m.test(body) || !/^### /m.test(body)) return false;
-  const srcDigits = digitsIn(source);
-  if ([...digitsIn(body)].some((d) => !srcDigits.has(d))) return false;
-  const srcTech = new Set(extractSkills(`${source}\n${extraSkills}`, 999));
-  if (extractSkills(body, 999).some((t) => !srcTech.has(t))) return false;
-  const srcWords = wordsIn(source);
-  for (const h of body.split('\n').filter((l) => l.startsWith('### '))) {
-    const w = [...wordsIn(h.slice(4))];
-    if (w.length && w.filter((x) => srcWords.has(x)).length / w.length < 0.8) return false;
-  }
-  return true;
+export function checkUnitRewrite(unit, text, resumeText, extraSkills = '') {
+  const t = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!unit || unit.locked) return 'locked';
+  if (!t) return 'empty';
+  if (t.length > (unit.max_chars || unit.text.length)) return 'too long';
+  if (t.length < unit.text.length * 0.5) return 'too short';
+  const known = digitsIn(resumeText);
+  if ([...digitsIn(t)].some((d) => !known.has(d))) return 'new number';
+  const tech = new Set(extractSkills(`${resumeText}\n${extraSkills}`, 999));
+  if (extractSkills(t, 999).some((x) => !tech.has(x))) return 'new technology';
+  if (unit.kind === 'list' && listItems(t) !== listItems(unit.text)) return 'changed the skills';
+  return '';
 }
 
 export function resumeHtml(md) {
