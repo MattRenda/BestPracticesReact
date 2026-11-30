@@ -57,7 +57,7 @@ test('tailorResume uses the model’s version when it passes, and the original w
   srv.close();
 });
 
-import { checkUnitRewrite, prettyPhone, properSkill } from '../src/apply/resume.js';
+import { checkUnitRewrite, prettyPhone, properSkill, resumeHtml } from '../src/apply/resume.js';
 import { tailorUnits } from '../src/apply/ai.js';
 import { applyRewrites, extractUnits, imageKind, pdfFromImage } from '../src/apply/pdf-tailor.js';
 import { execFileSync } from 'node:child_process';
@@ -209,4 +209,23 @@ test('a screenshot of a resume becomes a PDF of the page (phone bars and buttons
   assert.doesNotMatch(text, /11:42|24%/, 'the phone status bar is cropped off');
   assert.ok(units.length > 5);
   assert.ok(units.every((u) => u.locked), 'an image can’t be reworded in place');
+});
+
+test('the built-in resume is laid out like a classic resume: Company - Title with dates, degree over school, grouped skills', () => {
+  const html = resumeHtml(`# Matthew J Renda
+Sacramento CA · (916) 835-4633 · m@example.com
+## Summary
+Senior developer.
+## Experience
+### Lead React Engineer — CA Dept of Technology (3/4/2020 - 7/14/2022)
+- Technical lead, running weekly Q/A meetings.
+## Education
+### Bachelor of Science in Computer Science — California State University, Sacramento
+## Skills
+React, Express, JavaScript, AWS, Jest, Agile, Godot`);
+  assert.match(html, /<div class="name">Matthew J Renda<\/div><div class="contact">Sacramento CA<\/div><div class="contact">\(916\) 835-4633<\/div>/);
+  assert.doesNotMatch(html, /<h2>Summary<\/h2>/, 'the summary has no heading');
+  assert.match(html, /<b>CA Dept of Technology<\/b> - Lead React Engineer<\/span><span class="when">3\/4\/2020 - 7\/14\/2022<\/span>/);
+  assert.match(html, /<b>Bachelor of Science in Computer Science<\/b><\/div><div>California State University, Sacramento<\/div>/);
+  assert.match(html, /<b>Languages<\/b>: JavaScript<\/div><div><b>Frameworks<\/b>: React, Express<\/div><div><b>Cloud &amp; DevOps<\/b>: AWS<\/div><div><b>Testing<\/b>: Jest<\/div><div><b>Practices<\/b>: Agile<\/div><div><b>Other<\/b>: Godot/);
 });

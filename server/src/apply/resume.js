@@ -23,7 +23,7 @@ const looksLikeHeading = (t) => t.length <= 110 && !/[.!?]$/.test(t) && (/\s[—
 /** The resume's first two lines: name, and contact details. */
 export function resumeHeader(p, email) {
   const links = Object.values(p.links || {}).filter(Boolean).map(prettyLink);
-  return [`# ${p.name || 'Applicant'}`, [email, prettyPhone(p.phone), p.location, ...links].filter(Boolean).join(' · ')];
+  return [`# ${p.name || 'Applicant'}`, [p.location, prettyPhone(p.phone), email, ...links].filter(Boolean).join(' · ')];
 }
 
 /** A light-markdown resume (#, ##, ###, -) built only from what the developer wrote in their profile. */
@@ -73,8 +73,41 @@ export function checkUnitRewrite(unit, text, resumeText, extraSkills = '') {
   return '';
 }
 
+// Skills grouped the way a resume lists them ("Frameworks: React, Express"); anything else goes under Other.
+const SKILL_GROUPS = [
+  ['Languages', /^(javascript|typescript|python|go|golang|rust|java|kotlin|swift|objective-c|c\+\+|c#|ruby|php|elixir|scala|haskell|solidity|sql|html|css|html\/css|bash|dart|r)$/i],
+  ['Frameworks', /^(react|react native|next\.js|vue|angular|svelte|node\.js|deno|express|django|flask|fastapi|rails|laravel|\.net|spring|swiftui|flutter|expo|electron|tailwind|redux|graphql|unity|unreal|pytorch|tensorflow)$/i],
+  ['Data', /^(postgres|postgresql|mysql|sqlite|mongodb|redis|kafka|snowflake|dbt|airflow|spark|elasticsearch|dynamodb|firebase|supabase)$/i],
+  ['Cloud & DevOps', /^(aws|gcp|azure|azure devops|kubernetes|docker|terraform|linux|bazel|ci\/cd|github actions|vercel|netlify|cloudflare)$/i],
+  ['Testing', /^(jest|cypress|playwright|vitest|mocha|selenium|react testing library|testing library)$/i],
+  ['Practices', /^(agile|scrum|lean|kanban|tdd|code review|code reviews)$/i],
+];
+function skillGroups(list) {
+  const groups = new Map();
+  for (const skill of list) {
+    const g = SKILL_GROUPS.find(([, re]) => re.test(skill.trim()))?.[0] || 'Other';
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(skill.trim());
+  }
+  return [...SKILL_GROUPS.map(([g]) => g), 'Other'].filter((g) => groups.has(g)).map((g) => [g, groups.get(g)]);
+}
+
+const DATES = /\s*\(([^()]*\b(?:19|20)\d{2}\b[^()]*|[^()]*(?:present|current)[^()]*)\)\s*$/i;
+/** "Title — Company (2019 – present)" → { title, org, when }; a line without " — " is all title. */
+function splitHeading(t) {
+  const when = t.match(DATES)?.[1] || '';
+  const rest = when ? t.replace(DATES, '') : t;
+  const [title, ...org] = rest.split(/\s+[—–-]\s+/);
+  return { title: title.trim(), org: org.join(' - ').trim(), when };
+}
+
+/**
+ * The light-markdown resume as a page, laid out like a classic resume: name and contact details centered, one
+ * per line; the summary on its own; "Company - Title" with the dates on the right, square bullets under it;
+ * degree in bold with the school beneath; skills grouped by kind.
+ */
 export function resumeHtml(md) {
-  const lines = String(md).split('\n');
+  const lines = String(md).split('\n').map((l) => l.trimEnd());
   let html = '';
   let inList = false;
   let section = '';
@@ -82,41 +115,57 @@ export function resumeHtml(md) {
     if (inList) html += '</ul>';
     inList = false;
   };
-  lines.forEach((raw, i) => {
-    const line = raw.trimEnd();
+  lines.forEach((line, i) => {
     if (!line.trim()) return closeList();
-    if (line.startsWith('### ')) {
+    if (i === 0 && line.startsWith('# ')) return (html += `<header><div class="name">${esc(line.slice(2))}</div>`);
+    if (i === 1 && !line.startsWith('#')) return (html += `${line.split(/\s+·\s+|\s+\|\s+/).map((c) => `<div class="contact">${esc(c)}</div>`).join('')}</header>`);
+    if (i === 1) html += '</header>';
+    if (line.startsWith('## ')) {
       closeList();
-      // "Title — Company (2019 – present)": the dates go to the right.
-      const m = line.slice(4).match(/^(.*?)\s*\(([^()]*\b(?:19|20)\d{2}\b[^()]*|[^()]*present[^()]*)\)\s*$/i);
-      html += m ? `<h3><span>${esc(m[1])}</span><span class="when">${esc(m[2])}</span></h3>` : `<h3><span>${esc(line.slice(4))}</span></h3>`;
-    } else if (line.startsWith('## ')) closeList(), (section = line.slice(3).toLowerCase()), (html += `<h2>${esc(line.slice(3))}</h2>`);
-    else if (line.startsWith('# ')) closeList(), (html += `<h1>${esc(line.slice(2))}</h1>`);
-    else if (/^[-•*] /.test(line)) {
+      section = line.slice(3).trim().toLowerCase();
+      if (section !== 'summary') html += `<h2>${esc(line.slice(3))}</h2>`;
+    } else if (line.startsWith('### ')) {
+      closeList();
+      const { title, org, when } = splitHeading(line.slice(4));
+      if (section === 'education') {
+        html += `<div class="entry school"><div class="line"><b>${esc(title)}</b>${when ? `<span class="when">${esc(when)}</span>` : ''}</div>${org ? `<div>${esc(org)}</div>` : ''}</div>`;
+      } else {
+        const what = org ? `<b>${esc(org)}</b> - ${esc(title)}` : `<b>${esc(title)}</b>`;
+        html += `<div class="entry"><div class="line"><span>${what}</span>${when ? `<span class="when">${esc(when)}</span>` : ''}</div></div>`;
+      }
+    } else if (/^[-•*] /.test(line)) {
       if (!inList) (html += '<ul>'), (inList = true);
       html += `<li>${esc(line.slice(2))}</li>`;
     } else {
       closeList();
-      if (i === 1) html += `<p class="contact">${esc(line)}</p>`;
-      else if (section === 'skills') html += `<p class="skills">${line.split(/\s*,\s*/).filter(Boolean).map((k) => `<span>${esc(k)}</span>`).join('')}</p>`;
-      else html += `<p>${esc(line)}</p>`;
+      if (section === 'skills') {
+        const list = line.split(/\s*,\s*/).filter(Boolean);
+        html += `<div class="skills">${skillGroups(list).map(([g, xs]) => `<div><b>${esc(g)}</b>: ${xs.map(esc).join(', ')}</div>`).join('')}</div>`;
+      } else html += `<p class="${section === 'summary' ? 'summary' : 'entry'}">${esc(line)}</p>`;
     }
   });
   closeList();
+  if (!/<\/header>/.test(html) && /<header>/.test(html)) html += '</header>';
   return `<!doctype html><html><head><meta charset="utf-8"><style>
-    @page { size: Letter; margin: 0.6in 0.65in; }
-    body { font: 10pt/1.45 'Liberation Sans', Arial, Helvetica, sans-serif; color: #1d2329; }
-    h1 { font-size: 22pt; line-height: 1.1; margin: 0 0 3pt; letter-spacing: -0.01em; color: #0f1418; }
-    .contact { margin: 0 0 10pt; color: #4a5560; font-size: 9pt; }
-    h2 { font-size: 8.5pt; text-transform: uppercase; letter-spacing: 0.12em; color: #2c5d4a; margin: 13pt 0 5pt; padding-bottom: 3pt; border-bottom: 1.2px solid #2c5d4a; }
-    h3 { display: flex; justify-content: space-between; gap: 12pt; font-size: 10.5pt; margin: 8pt 0 2pt; color: #0f1418; }
-    h3 .when { font-weight: normal; color: #4a5560; font-size: 9.5pt; white-space: nowrap; }
-    p { margin: 0 0 5pt; }
-    ul { margin: 2pt 0 5pt; padding-left: 13pt; }
-    li { margin: 0 0 2.5pt; }
-    li::marker { color: #2c5d4a; }
-    .skills { display: flex; flex-wrap: wrap; gap: 4pt 5pt; }
-    .skills span { border: 1px solid #c9d3cf; border-radius: 3pt; padding: 1pt 5pt; font-size: 9pt; }
+    @page { size: Letter; margin: 0.75in 0.8in; }
+    body { font: 10.5pt/1.45 Calibri, Carlito, 'Liberation Sans', Arial, sans-serif; color: #4a4a4a; }
+    header { text-align: center; margin-bottom: 14pt; }
+    .name { font-size: 13pt; font-weight: bold; color: #3d3d3d; margin-bottom: 3pt; }
+    .contact { font-size: 9.5pt; font-weight: bold; color: #4a4a4a; line-height: 1.5; }
+    .summary { margin: 0 0 14pt; }
+    h2 { font-size: 13.5pt; font-weight: 600; color: #3d3d3d; margin: 14pt 0 3pt; }
+    .entry { margin: 0 0 0 16pt; }
+    .entry + ul + .entry, ul + .entry { margin-top: 10pt; }
+    .line { display: flex; justify-content: space-between; gap: 16pt; color: #3d3d3d; }
+    .line b { color: #3d3d3d; }
+    .when { font-weight: bold; white-space: nowrap; }
+    .school .line + div { color: #4a4a4a; }
+    p.entry { margin-bottom: 4pt; }
+    ul { margin: 2pt 0 0 34pt; padding: 0; list-style: none; }
+    li { margin: 0 0 2pt; padding-left: 9pt; text-indent: -9pt; }
+    li::before { content: '▪'; display: inline-block; width: 9pt; text-indent: 0; font-size: 8pt; vertical-align: 1pt; }
+    .skills { margin-left: 16pt; }
+    .skills div { margin-bottom: 1pt; }
   </style></head><body>${html}</body></html>`;
 }
 
