@@ -64,7 +64,7 @@ export interface Application {
   state: ApplicationState
   error: string
   missing: string[]
-  answers: { question: string; answer: string; source: 'saved' | 'drafted' | 'ai' }[]
+  answers: { question: string; answer: string; source: 'saved' | 'drafted' | 'ai' | 'resume' }[]
   cover_note: string
   has_screenshot: boolean
   has_resume?: boolean

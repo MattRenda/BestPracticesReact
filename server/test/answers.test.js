@@ -115,3 +115,33 @@ test('time zone, references and address are answered from the profile; ZIP, crim
 test('“current place of residence” gets the profile location', () => {
   assert.equal(ask('🏠 What is your current place of residence?'), 'Sacramento, CA');
 });
+
+test('Work authorization with sentences for options: the one that matches the profile, never "not authorized" by accident', () => {
+  const p = { location: 'Rocklin, CA', work_authorized: 'yes', needs_sponsorship: 'no', skills: 'React' };
+  const q = 'Please select the option that best describes your current work authorization status in the country selected above.';
+  const opts = ['I am not currently authorized to work in this country', 'I am authorized to work in this country but will require sponsorship', 'I am authorized to work in this country for any employer'];
+  const ask = (profile, options = opts) => autoAnswer({ question: q, options, profile, defaults: {}, job: {} });
+  assert.equal(ask(p), 'I am authorized to work in this country for any employer');
+  assert.equal(ask({ ...p, needs_sponsorship: 'yes' }), 'I am authorized to work in this country but will require sponsorship');
+  assert.equal(ask({ ...p, needs_sponsorship: 'yes' }, [opts[0], opts[2]]), ''); // no option says it: ask them
+  assert.equal(ask({ ...p, work_authorized: 'no' }), 'I am not currently authorized to work in this country');
+  assert.equal(ask({ ...p, needs_sponsorship: '' }), '');
+  assert.equal(ask(p, ['Yes', 'No']), 'Yes');
+});
+
+test('Which country: from where they live; "job posting" in the question is not "how did you hear about us"', () => {
+  const p = { location: 'Rocklin, CA', skills: 'React' };
+  const q = 'This role is based in either the United States or Canada, depending on the job posting. In which country are you applying to work?';
+  const ask = (options, profile = p) => autoAnswer({ question: q, options, profile, defaults: {}, job: {} });
+  assert.equal(ask([]), 'United States');
+  assert.equal(ask(['Canada', 'United States']), 'United States');
+  assert.equal(ask(['Canada', 'United States of America', 'Mexico']), 'United States of America');
+  assert.equal(ask(['Canada', 'Mexico']), '');
+  assert.equal(ask([], { location: 'Toronto' }), '');
+  assert.match(autoAnswer({ question: 'Where did you see this job posting?', options: [], profile: p, defaults: {}, job: {} }), /HireMe/);
+});
+
+test('The positive pick never lands on an option that says no', () => {
+  const p = { location: 'Rocklin, CA', skills: 'React' };
+  assert.equal(autoAnswer({ question: 'Pick one', options: ["I can't commute", 'I am not able to', 'Yes, I can'], profile: p, defaults: {}, job: {} }), 'Yes, I can');
+});

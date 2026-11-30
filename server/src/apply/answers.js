@@ -52,6 +52,9 @@ const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 const isPlaceholder = (o) => !clean(o) || /^(select|choose|--|please|pick)/i.test(clean(o));
 
 /** Picks the option that best matches a wanted answer, or the most positive one. */
+// An option that says no: "I am not…", "I don't…", "No", "Unable to…". Never picked as the positive answer.
+const NEGATIVE = /^no\b|\b(not|never|unable|cannot)\b|n['’]t\b/i;
+
 function choose(options, wanted, { positive = true } = {}) {
   const opts = options.filter((o) => !isPlaceholder(o));
   if (!opts.length) return wanted || '';
@@ -61,11 +64,38 @@ function choose(options, wanted, { positive = true } = {}) {
     if (exact) return exact;
   }
   if (!positive) return '';
+  const ok = opts.filter((o) => !NEGATIVE.test(clean(o)));
   return (
-    opts.find((o) => /^(yes|i agree|agree|i do|i am|i have|absolutely|definitely|sure)\b/i.test(clean(o))) ||
-    opts.find((o) => /\b(interested|open|willing|flexible|available|immediately|comfortable)\b/i.test(o)) ||
-    opts[0]
+    ok.find((o) => /^(yes|i agree|agree|i do|i am|i have|absolutely|definitely|sure)\b/i.test(clean(o))) ||
+    ok.find((o) => /\b(interested|open|willing|flexible|available|immediately|comfortable)\b/i.test(o)) ||
+    ok[0] ||
+    ''
   );
+}
+
+/** The country they live in: the profile's, or the United States when their location names a US state. */
+function countryOf(p) {
+  if (p.country) return p.country;
+  const loc = lc(p.location);
+  return timeZoneOf(p.location) || /united states|\busa?\b|u\.s\./.test(loc) ? 'United States' : '';
+}
+
+/**
+ * "Which best describes your work authorization?" with sentences for options. Picks the one that says exactly what
+ * the profile says (authorized or not; needs sponsorship or not), or '' to ask them. Never a "not authorized" by
+ * accident, and never guesses about sponsorship.
+ */
+function authorizationOption(options, p) {
+  const opts = options.filter((o) => !isPlaceholder(o));
+  const authorized = p.work_authorized === 'yes';
+  if (opts.some((o) => /^(yes|no)\b/i.test(clean(o)))) return choose(opts, authorized ? 'yes' : 'no', { positive: false });
+  const notAuthorized = (o) => /\bnot\b.{0,25}(authori[sz]|eligible|permitted)|\bun(authori[sz]|eligible)|n['’]t.{0,20}(authori[sz]|eligible|permitted)/i.test(o);
+  const needsSponsor = (o) => /(require|need)\w*.{0,30}sponsor|sponsor\w*.{0,20}(required|needed)/i.test(o) && !/(\bnot\b|n['’]t|\bno\b|without).{0,20}(require|need|sponsor)/i.test(o);
+  if (!authorized) return opts.find(notAuthorized) || '';
+  const fits = opts.filter((o) => /authori[sz]|eligible|citizen|permanent|green card|permitted|right to work/i.test(o) && !notAuthorized(o));
+  if (p.needs_sponsorship === 'no') return fits.find((o) => !needsSponsor(o)) || '';
+  if (p.needs_sponsorship === 'yes') return fits.find(needsSponsor) || '';
+  return '';
 }
 
 const TIME_ZONES = [
@@ -178,7 +208,17 @@ export function autoAnswer({ question, options = [], short = true, profile: p, d
     return options.length ? options.find((o) => DECLINE_OPT.test(o)) || '' : 'Prefer not to say';
 
   // Strictly accurate
-  if (/authori[sz]|eligible to work|legally (able|permitted)|right to work/.test(q)) return p.work_authorized ? yes(p.work_authorized === 'yes') : '';
+  // "Which country are you applying to work in?": theirs, from the profile (never a guess)
+  if (/\b(which|what) country\b|country (of residence|are you|do you)|country.{0,40}\b(applying|based|resid\w*|live|located)\b/.test(q) && !YES_NO_START.test(q)) {
+    const c = countryOf(p);
+    if (!c || !options.length) return c;
+    const us = c === 'United States';
+    return options.find((o) => (us ? /^(the )?(united states( of america)?|usa?|u\.s\.(a\.)?|america)$/i.test(clean(o)) || /united states/i.test(o) : lc(clean(o)) === lc(c))) || '';
+  }
+  if (/authori[sz]|eligible to work|legally (able|permitted)|right to work/.test(q)) {
+    if (!p.work_authorized) return '';
+    return options.length ? authorizationOption(options, p) : yes(p.work_authorized === 'yes');
+  }
   if (/sponsor|visa/.test(q)) return p.needs_sponsorship ? yes(p.needs_sponsorship === 'yes') : '';
   if (/citizen|green card|permanent resident|immigration/.test(q)) {
     // Citizenship straight from the profile when the developer has said; never inferred.
@@ -235,7 +275,7 @@ export function autoAnswer({ question, options = [], short = true, profile: p, d
   if (/background check|drug (test|screen)|consent|agree|acknowledge|certify|confirm that|accurate/.test(q)) return yes(true);
   // Where they found the role: the truth is HireMe (or the Hacker News thread HireMe found it in). Nobody referred them.
   const foundOn = job?.source === 'hn' ? 'Hacker News “Who is hiring?” thread' : 'HireMe (a job board for startups)';
-  const sourceQ = /how did you (hear|find|learn|come across)|where did you (hear|find|see|learn|come across)|where did you see|(job|this) (ad|posting|listing|opening)|source of (application|this)|hear about (us|this|the)/.test(q);
+  const sourceQ = /how did you (hear|find|learn|come across)|where did you (hear|find|see|learn|come across)|where did you see|(saw|see|seen|found|find) (the |this |our )?(job )?(ad|posting|listing|opening)|(ad|posting|listing) source|source of (application|this)|hear about (us|this|the)/.test(q);
   if (/previously (applied|worked|been employed)|former employee|worked (here|for us) before|currently employed (here|by us)|related to anyone/.test(q))
     return options.length ? choose(options, 'no', { positive: false }) || yes(false) : 'No';
   if (/referred by|referral|who referred|refer(red)? you/.test(q) && !sourceQ)

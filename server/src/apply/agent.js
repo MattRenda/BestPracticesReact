@@ -726,7 +726,7 @@ export function createApplier(
   async function applyTo({ url, profile, job, practice = false, roleId = null, human = null }) {
     const answers = [];
     const resume = await resumeFor(profile, job);
-    if (resume.tailored) answers.push({ question: 'Resume', answer: `Tailored to ${job.title} at ${job.company}`, source: 'ai' });
+    if (resume.tailored) answers.push({ question: 'Resume', answer: `Tailored to ${job.title} at ${job.company}`, source: 'resume' });
     const note = await coverNote(env, profile, profile.email, job);
     const letter = { name: `${fileBase(profile)}_Cover_Letter.pdf`, type: 'application/pdf', buffer: await renderPdf(letterHtml(note)) };
     const fp = { ...fillerProfile(profile), resumeFile: toPayload(resume), coverLetterFile: toPayload(letter), documents: documentsFor(profile) };
@@ -796,11 +796,14 @@ export function createApplier(
       // what's empty: some sites (Greenhouse's new boards) finish loading after we start and wipe the form.
       const outside = [];
       // A custom dropdown whose options only show once it's open: ask with the options it shows.
+      // Its answer is recorded only once the choice is really picked on the form (chooseCombo returns true), so
+      // what the developer checks is what the site has.
+      let comboAnswer = null;
       const askCombo = async (question, options) => {
         const saved = savedAnswer(profile, question);
         if (saved) return saved;
         const { text, by } = await answerWithSource(profile, job, question, options, true);
-        if (text) answers.push({ question, answer: text, source: by === 'ai' ? 'ai' : 'drafted' });
+        comboAnswer = text ? { question, answer: text, source: by === 'ai' ? 'ai' : 'drafted' } : null;
         return text;
       };
       // `all`: answer every empty box, not just the ones marked required (for forms that only say so on Submit).
@@ -817,8 +820,15 @@ export function createApplier(
           miss.push(...res.missing);
           outside.push(...(res.outside || []));
           for (const c of res.combos) {
-            if (await chooseCombo(frame, c, askCombo)) n++;
-            else if (c.required) miss.push(c.question);
+            comboAnswer = null;
+            if (await chooseCombo(frame, c, askCombo)) {
+              n++;
+              if (comboAnswer) {
+                const i = answers.findIndex((x) => x.question === comboAnswer.question);
+                if (i >= 0) answers[i] = comboAnswer;
+                else answers.push(comboAnswer);
+              }
+            } else if (c.required) miss.push(c.question);
           }
         }
         return { n, miss };
@@ -1112,7 +1122,7 @@ export function createApplier(
     const answers = [{ question: 'Sent by email to', answer: role.apply_email, source: 'email' }];
     if (profile.review_first && !app.approved) return { state: 'review', coverNote: note, answers };
     const resume = await resumeFor(profile, job);
-    if (resume.tailored) answers.push({ question: 'Resume', answer: `Tailored to ${job.title} at ${job.company}`, source: 'ai' });
+    if (resume.tailored) answers.push({ question: 'Resume', answer: `Tailored to ${job.title} at ${job.company}`, source: 'resume' });
     const links = [['LinkedIn', profile.links?.linkedin], ['GitHub', profile.links?.github], ['Portfolio', profile.links?.portfolio]].filter(([, u]) => u);
     const text = [
       `Hi ${startup.name} team,`,

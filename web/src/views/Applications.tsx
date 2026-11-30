@@ -133,6 +133,9 @@ export function Applications({ onChange }: { onChange: () => void }) {
 
 const pad = (n: number) => String(n).padStart(2, '0')
 /** "2h 05m", "14m 09s", "45s": how long until a time. */
+/** HireMe's "Tailored to …" line: a note about the resume it attaches, not a form answer to edit. */
+const resumeNote = (a: { question: string; answer: string; source: string }) => a.source === 'resume' || (a.question === 'Resume' && a.answer.startsWith('Tailored to '));
+
 function untilText(ms: number) {
   const s = Math.max(0, Math.ceil(ms / 1000))
   const h = Math.floor(s / 3600)
@@ -436,7 +439,7 @@ function ApplicationSheet({ app, onClose, onChanged }: { app: Application | null
                 </button>
               </fieldset>
             )}
-            {app.answers.map((a) => (
+            {app.answers.filter((a) => !resumeNote(a)).map((a) => (
               <label key={a.question} className="field">
                 <span>{a.question}</span>
                 <textarea rows={Math.min(6, Math.ceil(a.answer.length / 34) + 1)} value={answers[a.question] ?? a.answer} onChange={(e) => setAnswers((x) => ({ ...x, [a.question]: e.target.value }))} />
@@ -486,7 +489,7 @@ function ApplicationSheet({ app, onClose, onChanged }: { app: Application | null
               <p key={i} className="small">
                 <strong>{a.question}</strong>
                 <br />
-                {a.answer} <span className="muted">({a.source === 'saved' ? 'your saved answer' : a.source === 'ai' ? 'written by AI from your resume' : 'from your profile'})</span>
+                {a.answer} <span className="muted">({resumeNote(a) ? 'shown above' : a.source === 'saved' ? 'your saved answer' : a.source === 'ai' ? 'written by AI from your resume' : 'from your profile'})</span>
               </p>
             ))}
             {app.cover_note && <p className="small pre">{app.cover_note}</p>}
