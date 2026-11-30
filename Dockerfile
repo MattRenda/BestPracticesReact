@@ -15,7 +15,7 @@ COPY server/package*.json server/
 # resume screenshot or photo into a PDF with a text layer (server/py/resume_pdf.py)
 RUN npm --prefix server ci --omit=dev \
   && cd server && npx playwright install --with-deps chromium \
-  && apt-get update && apt-get install -y --no-install-recommends python3 python3-pip tesseract-ocr tesseract-ocr-eng fonts-crosextra-carlito \
+  && apt-get update && apt-get install -y --no-install-recommends python3 python3-pip tesseract-ocr tesseract-ocr-eng fonts-crosextra-carlito fontconfig \
   && pip3 install --no-cache-dir --break-system-packages pymupdf pillow \
   && python3 -c "import pymupdf, PIL" && tesseract --version \
   && rm -rf /var/lib/apt/lists/* /root/.cache

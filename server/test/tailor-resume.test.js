@@ -309,3 +309,26 @@ test('a skills line may take skills from their own list and drop ones the job do
   assert.notEqual(checkUnitRewrite(skills, 'TypeScript, React', resumeText, ''), '', 'keeps at least a few');
   assert.equal(checkUnitRewrite(skills, 'React, TypeScript, Node.js, CSS, Unity, GameMaker', resumeText, ''), 'changed the skills', 'nothing that isn’t theirs');
 });
+
+const LABELS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'resume-labels.pdf');
+test('“Label: items” lines stay one per line with their label; a bullet mark typed into the text stays', async (t) => {
+  if (!pymupdf) return t.skip('PyMuPDF not installed');
+  const { units } = await extractUnits(LABELS);
+  const u = (s) => units.find((x) => x.text.startsWith(s));
+  assert.equal(u('Languages:').text, 'Languages: Python, JavaScript, Node.js, HTML/CSS', 'its own line, not run into the next');
+  assert.equal(u('Frameworks:').kind, 'list');
+  assert.equal(u('Fizld is a SaaS').kind, 'bullet');
+  assert.ok(!u('Fizld is a SaaS').text.startsWith('▪'));
+  const out = path.join(mkdtempSync(path.join(tmpdir(), 'labels-')), 'out.pdf');
+  const r = await applyRewrites(LABELS, out, {
+    [u('Languages:').id]: 'Languages: JavaScript, Node.js, Python, HTML/CSS, TypeScript',
+    [u('Frameworks:').id]: 'Tools: React, Redux',
+    [u('Fizld is a SaaS').id]: 'Fizld is a SaaS company. Using AWS and Azure, it offered customers high quality, scalable services at low cost and low maintenance.',
+  });
+  assert.deepEqual(r.skipped.map((x) => x.reason), ['changed the label']);
+  const after = await extractUnits(out);
+  const lines = after.text.split('\n');
+  assert.ok(lines.some((l) => /^Languages\s*:\s*JavaScript, Node\.js, Python, HTML\/CSS, TypeScript$/.test(l.trim())), 'label kept, items changed, on one line');
+  assert.ok(lines.some((l) => /^Frameworks\s*:\s*React, Redux, Express, React Native$/.test(l.trim())), 'a rewrite that changed the label is skipped');
+  assert.match(after.text, /▪\s*Fizld is a SaaS company\. Using AWS/, 'the bullet mark stays');
+});
