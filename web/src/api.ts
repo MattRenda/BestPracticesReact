@@ -44,6 +44,7 @@ export const api = {
   uploadResume: (name: string, data: string, parse = false) =>
     call<{ resume_name: string; parsed?: Partial<DevProfile>; unreadable?: boolean }>('POST', '/profile/resume', { name, data, parse }),
   deleteResume: () => call<void>('DELETE', '/profile/resume'),
+  saveSwitches: (patch: Partial<Pick<DevProfile, 'review_first' | 'tailor_resume' | 'verify_resume'>>) => call<Pick<DevProfile, 'review_first' | 'tailor_resume' | 'verify_resume'>>('PATCH', '/profile/switches', patch),
   fillFromResume: () => call<{ resume_name: string; parsed: Partial<DevProfile>; unreadable: boolean }>('POST', '/profile/resume/fill'),
   applications: () => call<Application[]>('GET', '/applications'),
   applicationLimit: () => call<ApplyLimit>('GET', '/applications/limit'),

@@ -262,6 +262,20 @@ export function createApp(
     res.json(p ? { ...p, applyMissing: applyReadiness(applier.profileFor(req.user.id)) } : {});
   });
 
+  // The "Applying for you" switches save the moment they're flipped, on their own (no Save tap, other edits untouched).
+  const SWITCHES = ['review_first', 'tailor_resume', 'verify_resume'];
+  app.patch('/api/profile/switches', requireRole('dev'), (req, res) => {
+    const set = SWITCHES.filter((k) => typeof req.body?.[k] === 'boolean');
+    if (!set.length) return res.status(400).json({ error: 'Nothing to change' });
+    if (!db.prepare('SELECT 1 FROM dev_profiles WHERE user_id = ?').get(req.user.id)) db.prepare('INSERT INTO dev_profiles (user_id) VALUES (?)').run(req.user.id);
+    db.prepare(`UPDATE dev_profiles SET ${set.map((k) => `${k} = @${k}`).join(', ')}, updated_at = datetime('now') WHERE user_id = @id`).run({
+      id: req.user.id,
+      ...Object.fromEntries(set.map((k) => [k, req.body[k] ? 1 : 0])),
+    });
+    const p = db.prepare(`SELECT ${SWITCHES.join(', ')} FROM dev_profiles WHERE user_id = ?`).get(req.user.id);
+    res.json({ review_first: !!p.review_first, tailor_resume: p.tailor_resume !== 0, verify_resume: !!p.verify_resume });
+  });
+
   app.put('/api/profile', requireRole('dev'), (req, res) => {
     const b = req.body || {};
     const links = {

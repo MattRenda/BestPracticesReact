@@ -640,3 +640,16 @@ test('verify my resume: the application waits with the posting’s skills to tic
   assert.equal(b.state, 'review');
   assert.deepEqual(b.skill_suggestions, [], 'TypeScript is on their profile now; Postgres and AWS were declined');
 });
+
+test('the Applying-for-you switches save the moment they’re flipped, without touching other unsaved edits', async () => {
+  const dev = client();
+  await dev.signIn('switches@example.com');
+  await dev.req('PUT', '/profile', { ...PROFILE, name: 'Sam Switch' });
+  const r = await dev.req('PATCH', '/profile/switches', { verify_resume: true });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(r.body, { review_first: false, tailor_resume: true, verify_resume: true });
+  const p = (await dev.req('GET', '/profile')).body;
+  assert.equal(p.verify_resume, true);
+  assert.equal(p.name, 'Sam Switch');
+  assert.equal((await dev.req('PATCH', '/profile/switches', { name: 'x' })).status, 400);
+});

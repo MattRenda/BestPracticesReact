@@ -371,13 +371,27 @@ function ApplyingSection({
     </fieldset>
   )
 
+  // A switch takes effect the moment it's flipped (saved on its own), so it can't sit unsaved while applications go out.
+  const flip = (k: 'review_first' | 'tailor_resume' | 'verify_resume', on: boolean, label: string) => {
+    onResume({ [k]: on })
+    api.saveSwitches({ [k]: on }).then(
+      (saved) => {
+        onResume(saved)
+        toast(`${label}: ${on ? 'on' : 'off'}`)
+      },
+      (e: Error) => {
+        onResume({ [k]: !on })
+        toast(e.message)
+      },
+    )
+  }
   const answers = p.saved_answers ?? []
   return (
     <fieldset className="group">
       <legend>Applying for you</legend>
       <p className="group-note">When you swipe right, HireMe fills out and sends the startup’s application with these. Extra questions get positive answers grounded in your resume. Work authorization, sponsorship, degrees and similar facts are always answered accurately.</p>
       <label className="toggle">
-        <input type="checkbox" checked={!!p.review_first} onChange={(e) => update({ review_first: e.target.checked })} />
+        <input type="checkbox" checked={!!p.review_first} onChange={(e) => flip('review_first', e.target.checked, 'Review before sending')} />
         <span className="toggle-track" aria-hidden="true" />
         <span className="toggle-text">
           <span>Review before sending</span>
@@ -385,7 +399,7 @@ function ApplyingSection({
         </span>
       </label>
       <label className="toggle">
-        <input type="checkbox" checked={p.tailor_resume !== false} onChange={(e) => update({ tailor_resume: e.target.checked })} />
+        <input type="checkbox" checked={p.tailor_resume !== false} onChange={(e) => flip('tailor_resume', e.target.checked, 'Tailor my resume')} />
         <span className="toggle-track" aria-hidden="true" />
         <span className="toggle-text">
           <span>Tailor my resume to each job</span>
@@ -393,7 +407,7 @@ function ApplyingSection({
         </span>
       </label>
       <label className="toggle">
-        <input type="checkbox" checked={!!p.verify_resume} onChange={(e) => update({ verify_resume: e.target.checked })} />
+        <input type="checkbox" checked={!!p.verify_resume} onChange={(e) => flip('verify_resume', e.target.checked, 'Verify my resume before sending')} />
         <span className="toggle-track" aria-hidden="true" />
         <span className="toggle-text">
           <span>Verify my resume before sending</span>
