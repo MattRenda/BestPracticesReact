@@ -221,6 +221,8 @@ export function openDb(file = DB_PATH) {
     ['declined_skills', "TEXT NOT NULL DEFAULT '[]'"], // posting skills they said they haven't used: not suggested again
     ['documents', "TEXT NOT NULL DEFAULT '[]'"], // [{kind, name, type, file}]: transcript, portfolio… (see documents.js)
   ]);
+  // "Verify my resume" became part of the one "Check each application before it's sent" switch (review_first)
+  db.prepare('UPDATE dev_profiles SET review_first = 1, verify_resume = 0 WHERE verify_resume = 1').run();
   db.exec(`
     -- Applications HireMe submits for developers to startups that aren't on HireMe yet.
     CREATE TABLE IF NOT EXISTS applications (

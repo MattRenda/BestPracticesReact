@@ -241,7 +241,7 @@ export function createApplier(
   const fileBase = (p) => String(p.name || 'Applicant').trim().replace(/\s+/g, '_').replace(/[^\w-]/g, '');
 
   /**
-   * The resume to attach. For a job, and unless the developer turned it off, one tailored to that job from their
+   * The resume to attach. For a job, one tailored to that job from their
    * profile (only reordered and re-emphasized; see tailorResume). Otherwise, or if tailoring isn't possible, the
    * PDF they uploaded, else one built from the profile. `tailored` says which.
    */
@@ -256,7 +256,7 @@ export function createApplier(
       }
       if (buffer) {
         const name = p.resume_name || `${fileBase(p)}_Resume.pdf`;
-        if (job && p.tailor_resume !== 0) {
+        if (job) {
           const tailored = await tailorOwnPdf(p, own, job).catch((e) => (log.warn?.(`tailoring the uploaded resume failed: ${e.message}`), null));
           if (tailored) return { name, type: 'application/pdf', ...tailored, tailored: true };
         }
@@ -264,7 +264,7 @@ export function createApplier(
       }
     }
     const base = await builtResume(p);
-    if (job && p.tailor_resume !== 0) {
+    if (job) {
       const { md, tailored } = await tailorResume(env, base, job);
       if (tailored) return withPreview({ name: `${fileBase(p)}_Resume.pdf`, type: 'application/pdf', buffer: await renderPdf(resumeHtml(md)), tailored: true }, resumeHtml(md));
     }

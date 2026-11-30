@@ -372,7 +372,7 @@ function ApplyingSection({
   )
 
   // A switch takes effect the moment it's flipped (saved on its own), so it can't sit unsaved while applications go out.
-  const flip = (k: 'review_first' | 'tailor_resume' | 'verify_resume', on: boolean, label: string) => {
+  const flip = (k: 'review_first', on: boolean, label: string) => {
     onResume({ [k]: on })
     api.saveSwitches({ [k]: on }).then(
       (saved) => {
@@ -391,27 +391,11 @@ function ApplyingSection({
       <legend>Applying for you</legend>
       <p className="group-note">When you swipe right, HireMe fills out and sends the startup’s application with these. Extra questions get positive answers grounded in your resume. Work authorization, sponsorship, degrees and similar facts are always answered accurately.</p>
       <label className="toggle">
-        <input type="checkbox" checked={!!p.review_first} onChange={(e) => flip('review_first', e.target.checked, 'Review before sending')} />
+        <input type="checkbox" checked={!!p.review_first} onChange={(e) => flip('review_first', e.target.checked, 'Check each application before it’s sent')} />
         <span className="toggle-track" aria-hidden="true" />
         <span className="toggle-text">
-          <span>Review before sending</span>
-          <small>HireMe fills out each application, then waits for you to check it and tap Send. Off: it sends right away.</small>
-        </span>
-      </label>
-      <label className="toggle">
-        <input type="checkbox" checked={p.tailor_resume !== false} onChange={(e) => flip('tailor_resume', e.target.checked, 'Tailor my resume')} />
-        <span className="toggle-track" aria-hidden="true" />
-        <span className="toggle-text">
-          <span>Tailor my resume to each job</span>
-          <small>Each application gets your resume with the summary, bullets and skills that fit the role put first. Nothing is added that isn’t already on it. Off: HireMe sends the resume you uploaded, as is.</small>
-        </span>
-      </label>
-      <label className="toggle">
-        <input type="checkbox" checked={!!p.verify_resume} onChange={(e) => flip('verify_resume', e.target.checked, 'Verify my resume before sending')} />
-        <span className="toggle-track" aria-hidden="true" />
-        <span className="toggle-text">
-          <span>Verify my resume before sending</span>
-          <small>Each application waits for you with the resume it will send and the posting’s skills that aren’t on it yet. Tick the ones you’ve used and they go on, then tap Send.</small>
+          <span>Check each application before it’s sent</span>
+          <small>HireMe fills out each application and tailors your resume to the job, then waits for you: look over the form and the resume, tick any of the posting’s skills you’ve used, and tap Send. Off: it sends right away (still tailored).</small>
         </span>
       </label>
       <label className="field">
