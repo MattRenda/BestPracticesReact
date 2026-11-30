@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, salaryRange, WORK_LABEL } from '../api'
 import type { Me, RoleCard } from '../types'
 import { Deck } from '../components/Deck'
-import { Chips, ReportButton, Sheet, Toast } from '../components/ui'
+import { ReportButton, Sheet, Toast } from '../components/ui'
 import { ago, useToast } from '../lib'
 
 function paragraphs(text: string, max = 2400) {
@@ -132,6 +132,69 @@ export function Discover({ me, onChange }: { me: Me; onChange: () => void }) {
   )
 }
 
+// "REMOTE (PT to ET overlap preferred)" → "Remote (PT to ET overlap preferred)"
+const tidyPlace = (x: string) => x.replace(/\b(REMOTE|HYBRID|ONSITE|ON-SITE)\b/g, (w) => w[0] + w.slice(1).toLowerCase())
+const norm = (x?: string | null) => (x || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+/** The company's location says nothing new when the role's location already says it. */
+const samePlace = (company: string, role?: string | null) => !!norm(role) && (norm(role) === norm(company) || norm(role).includes(norm(company)))
+/** "Remote · New York City", or just "Remote (PT to ET overlap preferred)" when the location already says remote. */
+function placeParts(c: RoleCard): string[] {
+  const label = WORK_LABEL[c.work_mode]
+  const place = c.location ? tidyPlace(c.location) : ''
+  const word = norm(label).replace(' ', '')
+  if (place && norm(place).replace(/ /g, '').includes(word)) return [place]
+  return [label, norm(place) !== norm(label) && place].filter(Boolean) as string[]
+}
+
+/**
+ * The job's skills as chips, never cut off: the ones you have first, and whatever doesn't fit in the space the
+ * card leaves folds into "+N more" (all of them are in Show details).
+ */
+function FitChips({ list, highlight }: { list: string; highlight: string[] }) {
+  const hi = new Set(highlight.map((h) => h.toLowerCase()))
+  const all = list.split(',').map((x) => x.trim()).filter(Boolean)
+  const items = [...all.filter((x) => hi.has(x.toLowerCase())), ...all.filter((x) => !hi.has(x.toLowerCase()))]
+  const ref = useRef<HTMLUListElement>(null)
+  const [shown, setShown] = useState(items.length)
+  const [size, setSize] = useState(0)
+  // Measure with every chip in place, then keep the ones whose row fits (one fewer to make room for "+N more").
+  useLayoutEffect(() => {
+    const ul = ref.current
+    const box = ul?.parentElement
+    if (!ul || !box) return
+    const bottom = box.getBoundingClientRect().bottom - parseFloat(getComputedStyle(box).paddingBottom || '0')
+    const lis = [...ul.children] as HTMLElement[]
+    const over = (el: HTMLElement) => el.getBoundingClientRect().bottom > bottom + 0.5
+    if (shown === items.length) {
+      const fit = lis.findIndex(over)
+      if (fit >= 0) setShown(Math.max(0, fit - 1))
+    } else if (shown > 0 && lis.length && over(lis[lis.length - 1])) setShown(shown - 1) // "+N more" itself wrapped
+  }, [shown, items.length, size])
+  // When the card changes size, measure again from scratch.
+  useEffect(() => {
+    const box = ref.current?.parentElement
+    if (!box || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => {
+      setShown(items.length)
+      setSize((n) => n + 1)
+    })
+    ro.observe(box)
+    return () => ro.disconnect()
+  }, [items.length])
+  if (!items.length) return null
+  const more = items.length - shown
+  return (
+    <ul className="chips" ref={ref}>
+      {items.slice(0, shown).map((x) => (
+        <li key={x} className={hi.has(x.toLowerCase()) ? 'hit' : undefined}>
+          {x}
+        </li>
+      ))}
+      {more > 0 && <li className="more">+{more} more</li>}
+    </ul>
+  )
+}
+
 function RoleCardView({ c, onReported }: { c: RoleCard; onReported: () => void }) {
   const s = c.startup
   const pay = salaryRange(c.salary_min, c.salary_max)
@@ -143,28 +206,22 @@ function RoleCardView({ c, onReported }: { c: RoleCard; onReported: () => void }
         <p className="card-size">
           {s.headcount > 0 ? `${s.headcount} ${s.headcount === 1 ? 'person' : 'people'}` : s.stage || 'Small team'}
           {s.headcount > 0 && s.stage && ` · ${s.stage}`}
-          {s.location && ` · ${s.location}`}
+          {s.location && !samePlace(s.location, c.location) && ` · ${tidyPlace(s.location)}`}
         </p>
         <p className="card-title">{c.title}</p>
-        <p className="card-meta">
-          {[WORK_LABEL[c.work_mode], c.location?.toLowerCase() !== WORK_LABEL[c.work_mode]?.toLowerCase() && c.location, pay, c.equity && `${c.equity} equity`].filter(Boolean).join('  ·  ')}
-        </p>
+        <p className="card-meta">{[...placeParts(c), pay, c.equity && `${c.equity} equity`].filter(Boolean).join('  ·  ')}</p>
       </header>
       {/* No scrolling text on the card, so a swipe works from anywhere; the full description is a tap away. */}
       <div className="card-body">
         {c.skills ? (
           <>
             <p className="card-sub">Skills for this job</p>
-            <Chips list={c.skills} highlight={c.sharedSkills} />
+            <FitChips list={c.skills} highlight={c.sharedSkills} />
           </>
         ) : (
           <p className="muted small">The posting doesn’t name specific skills. Tap Show details to read it.</p>
         )}
       </div>
-      {/* Outside the clipped body so it never gets cut off on a short screen. */}
-      <button className="btn ghost small details-btn" onClick={() => setDetails(true)}>
-        Show details
-      </button>
       <Sheet open={details} onClose={() => setDetails(false)} label={`${c.title} at ${s.name}`}>
         {details && (
           <div className="details-sheet">
@@ -172,6 +229,7 @@ function RoleCardView({ c, onReported }: { c: RoleCard; onReported: () => void }
             <p className="muted small">
               {s.name} · {[WORK_LABEL[c.work_mode], c.location, pay, c.equity && `${c.equity} equity`].filter(Boolean).join(' · ')}
             </p>
+            {c.skills && <p className="small"><strong>Skills:</strong> {c.skills}</p>}
             {c.description ? paragraphs(c.description) : <p className="muted">No description yet.</p>}
             {(s.about || s.one_liner) && (
               <>
@@ -190,6 +248,10 @@ function RoleCardView({ c, onReported }: { c: RoleCard; onReported: () => void }
       </Sheet>
       <footer className="card-foot">
         <span className="card-links">
+          {/* In the links row (outside the clipped body) so it never gets cut off, and the skills get the room. */}
+          <button type="button" className="link-btn card-link details-link" onClick={() => setDetails(true)}>
+            Show details
+          </button>
           <a className="card-link" href={s.website} target="_blank" rel="noreferrer noopener">
             {s.domain}
           </a>
