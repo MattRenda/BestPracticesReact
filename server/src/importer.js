@@ -36,7 +36,7 @@ const NOT_DEV = /\b(sales|account|recruit\w*|marketing|support|customer|success|
 export const isDevRole = (title) => DEV_TITLE.test(title) && !NOT_DEV.test(title);
 
 // Common tech, so roles get skills that line up with developer profiles.
-const TECH = [
+export const TECH = [
   'React', 'React Native', 'Next.js', 'Vue', 'Angular', 'Svelte', 'TypeScript', 'JavaScript', 'Node.js', 'Deno', 'Python', 'Django', 'Flask',
   'FastAPI', 'Go', 'Golang', 'Rust', 'Java', 'Kotlin', 'Swift', 'SwiftUI', 'Objective-C', 'C++', 'C#', '.NET', 'Ruby', 'Rails', 'PHP', 'Laravel',
   'Elixir', 'Scala', 'Haskell', 'Postgres', 'PostgreSQL', 'MySQL', 'SQLite', 'MongoDB', 'Redis', 'Kafka', 'GraphQL', 'gRPC', 'AWS', 'GCP', 'Azure',

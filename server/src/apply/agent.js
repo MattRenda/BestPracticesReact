@@ -9,8 +9,9 @@ import { languageOf, LANGUAGE_NAMES } from '../lang.js';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkModel, coverNote, draftAnswer, FACTUAL, pickCaptchaTiles, tailorResume } from './ai.js';
-import { letterHtml, profileResume, resumeHtml } from './resume.js';
+import { checkModel, coverNote, draftAnswer, FACTUAL, pickCaptchaTiles, tailorResume, tailorResumeFromText } from './ai.js';
+import { faithfulToSource, letterHtml, profileResume, resumeHeader, resumeHtml } from './resume.js';
+import { pdfText } from '../resume-parse.js';
 import { autoAnswer } from './answers.js';
 import { regionLimit, livesInRegion, regionName } from '../regions.js';
 
@@ -243,7 +244,17 @@ export function createApplier(
    * PDF they uploaded, else one built from the profile. `tailored` says which.
    */
   async function resumeFor(p, job = null) {
-    if (job && p.tailor_resume !== 0) {
+    if (job && p.tailor_resume !== 0 && p.resume_file) {
+      // Their own resume is the fuller source: tailor from its text, checked against that text.
+      try {
+        const own = readFileSync(path.join(resumesDir, p.resume_file));
+        const { text } = await pdfText(own);
+        const md = await tailorResumeFromText(env, text, resumeHeader(p, p.email), job, (m) => faithfulToSource(text, m, p.skills));
+        if (md) return withPreview({ name: `${fileBase(p)}_Resume.pdf`, type: 'application/pdf', buffer: await renderPdf(resumeHtml(md)), tailored: true }, resumeHtml(md));
+      } catch (e) {
+        log.warn?.(`tailoring from the uploaded resume failed: ${e.message}`);
+      }
+    } else if (job && p.tailor_resume !== 0) {
       const { md, tailored } = await tailorResume(env, profileResume(p, p.email), job);
       if (tailored) return withPreview({ name: `${fileBase(p)}_Resume.pdf`, type: 'application/pdf', buffer: await renderPdf(resumeHtml(md)), tailored: true }, resumeHtml(md));
     }

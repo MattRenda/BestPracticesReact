@@ -56,3 +56,59 @@ test('tailorResume uses the model’s version when it passes, and the original w
   assert.deepEqual(await tailorResume({}, original, job), { md: original, tailored: false });
   srv.close();
 });
+
+import { faithfulToSource, resumeHeader, prettyPhone, properSkill } from '../src/apply/resume.js';
+import { tailorResumeFromText } from '../src/apply/ai.js';
+
+const pdfTextSample = `Dana Dev dana@example.com 555 010 0000
+Experience Developer State of California 2019 present Maintain a Node.js API serving 2M requests a day
+Built React forms for a public site Education B.S. Computer Science Sac State 2017 Skills React Node.js Unity Postgres`;
+const header = resumeHeader(profile, 'dana@example.com');
+const fromPdf = `${header.join('\n')}
+## Summary
+Full-stack developer building React forms and Node.js APIs for public sites.
+## Experience
+### Developer — State of California (2019 – present)
+- Built React forms for a public site
+- Maintain a Node.js API serving 2M requests a day
+## Education
+### B.S. Computer Science — Sac State (2017)
+## Skills
+React, Postgres, Node.js, Unity`;
+
+test('a resume rebuilt from the uploaded PDF must come from that PDF: no new numbers, tech, jobs or schools', () => {
+  assert.ok(faithfulToSource(pdfTextSample, fromPdf));
+  assert.equal(faithfulToSource(pdfTextSample, fromPdf.replace('2M requests', '3M requests')), false, 'changed number');
+  assert.equal(faithfulToSource(pdfTextSample, fromPdf.replace('React, Postgres', 'React, TypeScript, Postgres')), false, 'added tech');
+  assert.equal(faithfulToSource(pdfTextSample, fromPdf.replace('### Developer — State of California', '### Staff Engineer — Google')), false, 'invented job');
+  assert.equal(faithfulToSource(pdfTextSample, `${header.join('\n')}\nJust a paragraph.`), false, 'not a resume');
+});
+
+test('tailorResumeFromText puts HireMe’s header on top and returns nothing when the check fails', async () => {
+  let reply = fromPdf.split('\n').slice(2).join('\n');
+  const srv = createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ message: { role: 'assistant', content: reply } }));
+    });
+  });
+  await new Promise((r) => srv.listen(0, r));
+  const env = { OLLAMA_URL: `http://127.0.0.1:${srv.address().port}` };
+  const text = pdfTextSample.repeat(2);
+  const check = (m) => faithfulToSource(text, m);
+  assert.equal(await tailorResumeFromText(env, text, header, job, check), fromPdf);
+  reply = `# Someone Else\n${reply}`;
+  assert.equal(await tailorResumeFromText(env, text, header, job, check), fromPdf, 'a name line from the model is dropped');
+  reply = reply.replace('2M requests', '9M requests');
+  assert.equal(await tailorResumeFromText(env, text, header, job, check), '');
+  srv.close();
+});
+
+test('the resume spells phones and skills the usual way', () => {
+  assert.equal(prettyPhone('9168354633'), '(916) 835-4633');
+  assert.equal(prettyPhone('+1 916-835-4633'), '(916) 835-4633');
+  assert.equal(properSkill('next.js'), 'Next.js');
+  assert.equal(properSkill('typescript'), 'TypeScript');
+  assert.equal(properSkill('Godot'), 'Godot');
+});

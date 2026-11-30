@@ -259,6 +259,39 @@ export async function tailorResume(env, md, job) {
   }
 }
 
+const FROM_TEXT_RULES = `You rebuild a developer's resume from the text of their own resume PDF (the layout is lost, so
+lines may be out of order or run together), tailored to one job. Write it in this light markdown format:
+## Summary, then ## Experience with one "### Title — Company (dates)" line per job and "- " bullets under it, then
+## Education with "### Degree — School (year)" lines if there are any, then ## Skills as one comma-separated line.
+Put any other sections the resume has (Projects, Certifications…) in the same style before Skills.
+- Use only what is in their resume text. Never add an employer, title, date, school, degree, skill, tool, number or result.
+- Keep every job, school, title and date exactly as the text gives them. Keep every bullet's claim; you may tighten wording.
+- Summary: 2-3 sentences for this role, from facts in the text. Bullets most relevant to this role first under each job.
+  Skills: the ones this role asks for first.
+- Do not write the name or contact details (HireMe adds them). No preamble, no notes, no markdown fences.`;
+
+/**
+ * The developer's own resume (the text of their uploaded PDF) rebuilt and tailored to one job, with `header`
+ * (name and contact lines) on top. Returns '' when no model is set up, the call fails, or `check(md)` says the
+ * result strays from their text: then their PDF goes out as is.
+ */
+export async function tailorResumeFromText(env, text, header, job, check) {
+  if (!aiEnabled(env) || String(text).trim().length < 200) return '';
+  try {
+    const body = (await callModel(env, FROM_TEXT_RULES, `Resume text:\n${String(text).slice(0, 12000)}\n\n${jobBlock(job)}\n\nThe tailored resume:`, 2400))
+      .replace(/^```\w*\n?|\n?```$/g, '')
+      .split('\n')
+      .filter((l) => !/^# /.test(l)) // a name line, if the model wrote one anyway
+      .join('\n')
+      .trim();
+    const md = `${header.join('\n')}\n${body}`;
+    return check(md) ? md : '';
+  } catch (e) {
+    logModelError(e);
+    return '';
+  }
+}
+
 /**
  * The developer's own short answer to an open question, written up into 2-4 sentences in their voice: their
  * meaning and facts, plus only what the profile backs up. Facts, yes/no answers and answers that are already
