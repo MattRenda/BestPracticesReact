@@ -389,3 +389,33 @@ test('smtp settings parse, with the password kept separately', async () => {
   });
   assert.equal(smtpOptions('smtp://u:p@mail.example:587').auth.pass, 'p');
 });
+
+test('Remote / Hybrid / On-site on the profile filters the deck; at least one kind always stays on', async () => {
+  const remote = listedRole({ name: 'Remote Co' });
+  const onsite = listedRole({ name: 'Office Co' });
+  const hybrid = listedRole({ name: 'Hybrid Co' });
+  db.prepare("UPDATE roles SET work_mode = 'onsite' WHERE id = ?").run(onsite.rid);
+  db.prepare("UPDATE roles SET work_mode = 'hybrid' WHERE id = ?").run(hybrid.rid);
+  const dev = client();
+  await dev.signIn('modes@example.com');
+  const ids = async () => (await dev.req('GET', '/deck')).body.map((c) => c.id);
+
+  let saved = (await dev.req('PUT', '/profile', { ...DEV_PROFILE, work_pref: 'any' })).body;
+  assert.deepEqual(saved.work_modes, ['remote', 'hybrid', 'onsite'], 'everything by default');
+  for (const r of [remote, onsite, hybrid]) assert.ok((await ids()).includes(r.rid));
+
+  saved = (await dev.req('PUT', '/profile', { ...DEV_PROFILE, work_modes: ['remote', 'hybrid'] })).body;
+  assert.deepEqual(saved.work_modes, ['remote', 'hybrid']);
+  assert.equal(saved.work_pref, 'any');
+  let now = await ids();
+  assert.ok(now.includes(remote.rid) && now.includes(hybrid.rid));
+  assert.ok(!now.includes(onsite.rid), 'no on-site jobs');
+
+  saved = (await dev.req('PUT', '/profile', { ...DEV_PROFILE, work_pref: 'any', work_modes: ['remote'] })).body;
+  assert.equal(saved.work_pref, 'remote', 'the one kind they want');
+  now = await ids();
+  assert.ok(now.includes(remote.rid) && !now.includes(hybrid.rid) && !now.includes(onsite.rid));
+
+  saved = (await dev.req('PUT', '/profile', { ...DEV_PROFILE, work_modes: [] })).body;
+  assert.deepEqual(saved.work_modes, ['remote'], 'none ticked: the onboarding choice (remote) stands');
+});

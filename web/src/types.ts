@@ -24,6 +24,7 @@ export interface DevProfile {
   headline?: string
   location?: string
   work_pref?: WorkPref
+  work_modes?: WorkMode[] // the kinds of jobs in their deck
   years?: number | null
   skills?: string
   bio?: string

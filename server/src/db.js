@@ -218,11 +218,15 @@ export function openDb(file = DB_PATH) {
     ['review_first', 'INTEGER NOT NULL DEFAULT 0'], // fill each form, then wait for the developer to say send
     ['tailor_resume', 'INTEGER NOT NULL DEFAULT 1'], // attach a resume tailored to each job (off: their own PDF as is)
     ['verify_resume', 'INTEGER NOT NULL DEFAULT 0'], // stop before sending so they can check the resume and the posting's skills
-    ['declined_skills', "TEXT NOT NULL DEFAULT '[]'"], // posting skills they said they haven't used: not suggested again
+    ['declined_skills', "TEXT NOT NULL DEFAULT '[]'"],
+    ['work_modes', "TEXT NOT NULL DEFAULT 'remote,hybrid,onsite'"], // the kinds of jobs in their deck // posting skills they said they haven't used: not suggested again
     ['documents', "TEXT NOT NULL DEFAULT '[]'"], // [{kind, name, type, file}]: transcript, portfolio… (see documents.js)
   ]);
   // "Verify my resume" became part of the one "Check each application before it's sent" switch (review_first)
   db.prepare('UPDATE dev_profiles SET review_first = 1, verify_resume = 0 WHERE verify_resume = 1').run();
+  // "How you want to work" (one choice, used only to rank) became the deck's Remote / Hybrid / On-site filter.
+  // Saving the filter keeps work_pref in step (one mode, or 'any'), so this only ever moves an old choice over.
+  db.prepare("UPDATE dev_profiles SET work_modes = work_pref WHERE work_pref IN ('remote', 'hybrid', 'onsite') AND work_modes = 'remote,hybrid,onsite'").run();
   db.exec(`
     -- Applications HireMe submits for developers to startups that aren't on HireMe yet.
     CREATE TABLE IF NOT EXISTS applications (

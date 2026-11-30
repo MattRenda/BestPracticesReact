@@ -152,8 +152,14 @@ function RoleCardView({ c, onReported }: { c: RoleCard; onReported: () => void }
       </header>
       {/* No scrolling text on the card, so a swipe works from anywhere; the full description is a tap away. */}
       <div className="card-body">
-        {s.one_liner && <p className="one-liner">{s.one_liner}</p>}
-        <Chips list={c.skills} highlight={c.sharedSkills} />
+        {c.skills ? (
+          <>
+            <p className="card-sub">Skills for this job</p>
+            <Chips list={c.skills} highlight={c.sharedSkills} />
+          </>
+        ) : (
+          <p className="muted small">The posting doesn’t name specific skills. Tap Show details to read it.</p>
+        )}
       </div>
       {/* Outside the clipped body so it never gets cut off on a short screen. */}
       <button className="btn ghost small details-btn" onClick={() => setDetails(true)}>
@@ -167,10 +173,11 @@ function RoleCardView({ c, onReported }: { c: RoleCard; onReported: () => void }
               {s.name} · {[WORK_LABEL[c.work_mode], c.location, pay, c.equity && `${c.equity} equity`].filter(Boolean).join(' · ')}
             </p>
             {c.description ? paragraphs(c.description) : <p className="muted">No description yet.</p>}
-            {s.about && (
+            {(s.about || s.one_liner) && (
               <>
                 <h3 className="card-sub">About {s.name}</h3>
-                {paragraphs(s.about, 1200)}
+                {s.one_liner && <p>{s.one_liner}</p>}
+                {s.about && paragraphs(s.about, 1200)}
               </>
             )}
             <div className="sheet-actions">

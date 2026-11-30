@@ -117,6 +117,15 @@ export function createApp(
   const link = (req, hash) => `${auth.baseUrl(req)}/#/${hash}`;
 
   // ---------- shared lookups ----------
+  // The kinds of jobs a developer wants in their deck: Remote, Hybrid, On-site (any of them; none ticked means all).
+  const MODES = ['remote', 'hybrid', 'onsite'];
+  const modeList = (v) => String(v || '').split(',').filter((m) => MODES.includes(m));
+  /** From a profile save: the ticked modes, or (older clients and onboarding) the one work_pref they chose. */
+  function workModes(b) {
+    const ticked = Array.isArray(b.work_modes) ? MODES.filter((m) => b.work_modes.includes(m)) : [];
+    if (ticked.length) return ticked;
+    return MODES.includes(b.work_pref) ? [b.work_pref] : MODES;
+  }
   const getProfile = (userId) => {
     const p = db.prepare('SELECT * FROM dev_profiles WHERE user_id = ?').get(userId);
     return p
@@ -125,6 +134,7 @@ export function createApp(
           links: parse(p.links, {}),
           visible: !!p.visible,
           auto_apply: undefined,
+          work_modes: modeList(p.work_modes).length ? modeList(p.work_modes) : MODES,
           review_first: !!p.review_first,
           tailor_resume: p.tailor_resume !== 0,
           verify_resume: !!p.verify_resume,
@@ -287,7 +297,7 @@ export function createApp(
       name: str(b.name, 80),
       headline: str(b.headline, 120),
       location: str(b.location, 80),
-      work_pref: oneOf(b.work_pref, ['remote', 'hybrid', 'onsite', 'any'], 'any'),
+      work_modes: workModes(b).join(','),
       years: int(b.years),
       skills: skillList(b.skills).slice(0, 30).join(', '),
       bio: str(b.bio, 1500),
@@ -314,16 +324,18 @@ export function createApp(
           .slice(0, 100),
       ),
     };
+    p.work_pref = p.work_modes.includes(',') ? 'any' : p.work_modes;
     db.prepare(
       `INSERT INTO dev_profiles (user_id, name, headline, location, work_pref, years, skills, bio, experience, links, salary_min, visible,
-         phone, work_authorized, needs_sponsorship, us_citizen, auto_apply, saved_answers, form_salary, form_notice, form_relocate, form_onsite, review_first, tailor_resume, verify_resume)
+         phone, work_authorized, needs_sponsorship, us_citizen, auto_apply, saved_answers, form_salary, form_notice, form_relocate, form_onsite, review_first, tailor_resume, verify_resume, work_modes)
        VALUES (@user_id, @name, @headline, @location, @work_pref, @years, @skills, @bio, @experience, @links, @salary_min, @visible,
-         @phone, @work_authorized, @needs_sponsorship, @us_citizen, @auto_apply, @saved_answers, @form_salary, @form_notice, @form_relocate, @form_onsite, @review_first, @tailor_resume, @verify_resume)
+         @phone, @work_authorized, @needs_sponsorship, @us_citizen, @auto_apply, @saved_answers, @form_salary, @form_notice, @form_relocate, @form_onsite, @review_first, @tailor_resume, @verify_resume, @work_modes)
        ON CONFLICT (user_id) DO UPDATE SET name=@name, headline=@headline, location=@location, work_pref=@work_pref, years=@years,
          skills=@skills, bio=@bio, experience=@experience, links=@links, salary_min=@salary_min, visible=@visible,
          phone=@phone, work_authorized=@work_authorized, needs_sponsorship=@needs_sponsorship, us_citizen=@us_citizen, auto_apply=@auto_apply,
          saved_answers=@saved_answers, form_salary=@form_salary, form_notice=@form_notice, form_relocate=@form_relocate,
-         form_onsite=@form_onsite, review_first=@review_first, tailor_resume=@tailor_resume, verify_resume=@verify_resume, updated_at=datetime('now')`,
+         form_onsite=@form_onsite, review_first=@review_first, tailor_resume=@tailor_resume, verify_resume=@verify_resume, work_modes=@work_modes,
+         updated_at=datetime('now')`,
     ).run({ user_id: req.user.id, ...p });
     const saved = getProfile(req.user.id);
     // Right swipes that were waiting on missing details go out now that they're filled in.
@@ -503,11 +515,12 @@ export function createApp(
       }
     // Roles for another part of the world ("- Latam", "Remote (EMEA)", "only Chile-based engineers") are skipped
     // unless the developer is based there.
-    const scored = rows.filter((r) => (!r.lang || r.lang === 'en') && livesInRegion(me.location, regionLimit(r))).map((r) => {
+    // Only the kinds of jobs they asked for (Remote / Hybrid / On-site, on their profile).
+    const modes = new Set(me.work_modes);
+    const scored = rows.filter((r) => modes.has(r.work_mode) && (!r.lang || r.lang === 'en') && livesInRegion(me.location, regionLimit(r))).map((r) => {
       const overlap = skillList(r.skills).filter((k) => mine.has(k));
-      const modeFit = me.work_pref === 'any' || me.work_pref === r.work_mode ? 1 : 0;
       const underpays = me.salary_min && r.salary_max && r.salary_max < me.salary_min ? 1 : 0;
-      return { r, overlap, score: overlap.length * 3 + modeFit * 2 - underpays * 6 };
+      return { r, overlap, score: overlap.length * 3 - underpays * 6 };
     });
     scored.sort((a, b) => b.score - a.score);
     res.json(

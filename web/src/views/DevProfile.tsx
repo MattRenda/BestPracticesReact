@@ -2,17 +2,17 @@ import { LocationField } from '../components/LocationField'
 import { FindMe } from '../components/FindMe'
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
 import { api, uploadResumeFile } from '../api'
-import type { DevProfile, WorkPref } from '../types'
+import type { DevProfile, WorkMode } from '../types'
 import { Toast } from '../components/ui'
 import { SaveAccount } from '../components/SaveAccount'
 import { useToast } from '../lib'
 
-const PREFS: [WorkPref, string][] = [
+const MODES: [WorkMode, string][] = [
   ['remote', 'Remote'],
   ['hybrid', 'Hybrid'],
   ['onsite', 'On-site'],
-  ['any', 'Open to anything'],
 ]
+const ALL_MODES: WorkMode[] = ['remote', 'hybrid', 'onsite']
 
 export function DevProfileView({ isGuest, pendingEmail, onSaved }: { isGuest: boolean; pendingEmail: string; onSaved: () => void }) {
   const [p, setP] = useState<DevProfile | null>(null)
@@ -214,13 +214,22 @@ export function DevProfileView({ isGuest, pendingEmail, onSaved }: { isGuest: bo
             </label>
           </div>
           <fieldset className="field radios inline">
-            <legend>How you want to work</legend>
-            {PREFS.map(([v, label]) => (
-              <label key={v}>
-                <input type="radio" name="work_pref" checked={(p.work_pref ?? 'any') === v} onChange={() => update({ work_pref: v })} />
-                {label}
-              </label>
-            ))}
+            <legend>Show me jobs that are</legend>
+            {MODES.map(([v, label]) => {
+              const on = p.work_modes ?? ALL_MODES
+              const checked = on.includes(v)
+              return (
+                <label key={v}>
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    disabled={checked && on.length === 1} // at least one kind stays on
+                    onChange={() => update({ work_modes: ALL_MODES.filter((m) => (m === v ? !checked : on.includes(m))) })}
+                  />
+                  {label}
+                </label>
+              )
+            })}
           </fieldset>
         </fieldset>
 

@@ -75,7 +75,7 @@ function factsFor(p) {
   const yn = (v) => (v === 'yes' ? 'Yes' : v === 'no' ? 'No' : 'unknown');
   return [
     `Based in: ${p.location || 'unknown'}`,
-    `Prefers to work: ${p.work_pref || 'any'}`,
+    `Open to: ${String(p.work_modes || 'remote,hybrid,onsite').split(',').map((m) => (m === 'onsite' ? 'on-site' : m)).join(', ')} jobs`,
     `Authorized to work in the US: ${yn(p.work_authorized)}`,
     `Needs visa sponsorship: ${yn(p.needs_sponsorship)}`,
     `U.S. citizen: ${yn(p.us_citizen)}`,
