@@ -105,7 +105,7 @@ test('helpers: factual questions are never drafted; resume comes from the profil
     assert.ok(FACTUAL.test(q), q);
   for (const q of ['Why do you want to work at Acme?', 'Tell us about a project you are proud of']) assert.ok(!FACTUAL.test(q), q);
   const md = profileResume({ ...PROFILE, phone: '916-555-0100', bio: 'I ship.' }, 'matt@example.com');
-  assert.match(md, /^# Matt Renda\nmatt@example.com \| 916-555-0100 \| Sacramento, CA/);
+  assert.match(md, /^# Matt Renda\nmatt@example.com · \(916\) 555-0100 · Sacramento, CA/);
   assert.match(md, /### Senior Software Engineer — CA DMV/);
   assert.match(md, /- Rebuilt legacy apps in React/);
 });
