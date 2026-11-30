@@ -392,6 +392,14 @@ function ApplyingSection({
           <small>Each application gets your resume with the summary, bullets and skills that fit the role put first. Nothing is added that isn’t already on it. Off: HireMe sends the resume you uploaded, as is.</small>
         </span>
       </label>
+      <label className="toggle">
+        <input type="checkbox" checked={!!p.verify_resume} onChange={(e) => update({ verify_resume: e.target.checked })} />
+        <span className="toggle-track" aria-hidden="true" />
+        <span className="toggle-text">
+          <span>Verify my resume before sending</span>
+          <small>Each application waits for you with the resume it will send and the posting’s skills that aren’t on it yet. Tick the ones you’ve used and they go on, then tap Send.</small>
+        </span>
+      </label>
       <label className="field">
         <span>Phone</span>
         <input type="tel" autoComplete="tel" value={p.phone ?? ''} onChange={(e) => update({ phone: e.target.value })} />

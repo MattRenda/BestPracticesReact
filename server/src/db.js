@@ -217,6 +217,8 @@ export function openDb(file = DB_PATH) {
     ['form_onsite', "TEXT NOT NULL DEFAULT ''"], // yes | no | ''
     ['review_first', 'INTEGER NOT NULL DEFAULT 0'], // fill each form, then wait for the developer to say send
     ['tailor_resume', 'INTEGER NOT NULL DEFAULT 1'], // attach a resume tailored to each job (off: their own PDF as is)
+    ['verify_resume', 'INTEGER NOT NULL DEFAULT 0'], // stop before sending so they can check the resume and the posting's skills
+    ['declined_skills', "TEXT NOT NULL DEFAULT '[]'"], // posting skills they said they haven't used: not suggested again
     ['documents', "TEXT NOT NULL DEFAULT '[]'"], // [{kind, name, type, file}]: transcript, portfolio… (see documents.js)
   ]);
   db.exec(`
@@ -245,6 +247,7 @@ export function openDb(file = DB_PATH) {
   // 'review': filled and waiting for the developer to say send (review_first). approved = they said send.
   addColumns('applications', [['approved', 'INTEGER NOT NULL DEFAULT 0'], ['cleared', 'INTEGER NOT NULL DEFAULT 0']]); // cleared: hidden from the list, still on record
   addColumns('applications', [['resume_pdf', 'TEXT'], ['resume_shot', 'TEXT']]); // the resume that was sent, and a picture of it
+  addColumns('applications', [['skill_suggestions', "TEXT NOT NULL DEFAULT '[]'"]]); // the posting's skills not on their resume, to verify
 
   // One-time: retry applications that stopped to ask, now that HireMe answers most extra questions itself.
   if (db.prepare('PRAGMA user_version').get().user_version < 1) {

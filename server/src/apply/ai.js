@@ -210,7 +210,7 @@ const RESUME_RULES = `You tailor a developer's resume to one job. You get their 
 - Rewrite the Summary (2-3 sentences) so it speaks to this role, using only facts from the resume.
 - Under each job, put the bullets most relevant to this role first; you may tighten a bullet's wording, or use the
   post's words for something the bullet already says, but never change what it claims. Keep every bullet.
-- Skills: list the same skills, the ones this role asks for first.
+- Skills: the ones this role asks for first; you may leave out ones it doesn't need (keep at least 5). Only skills already listed.
 - No preamble, no notes, no markdown fences: only the resume.`;
 
 const resumeWords = (t) => String(t || '').toLowerCase().match(/[a-z][a-z0-9+#.]*|\d[\d,.%$kmb+]*/g) || [];
@@ -234,7 +234,7 @@ export function tailoredResumeOk(original, tailored) {
   const skillSet = (t) => new Set(t.split(/[,;]/).map((x) => x.trim().toLowerCase()).filter(Boolean));
   const sa = skillSet(section(a, 'skills'));
   const sb = skillSet(section(b, 'skills'));
-  if (sa.size !== sb.size || [...sa].some((x) => !sb.has(x))) return false;
+  if ([...sb].some((x) => !sa.has(x)) || sb.size < Math.min(5, sa.size)) return false; // theirs only; may leave out ones the job doesn't need
   const bulletCount = (l) => l.filter((x) => x.startsWith('- ')).length;
   if (bulletCount(b) < bulletCount(a)) return false;
   const nums = (t) => resumeWords(t).filter((w) => /^\d/.test(w));
@@ -266,7 +266,8 @@ schools, headings); they're there so you know the context. For the others, you m
 - A summary or profile paragraph: speak to this role, from facts in the resume only.
 - A bullet: tighten it, lead with what this role cares about, or use the job post's words for what the bullet already
   says. Never change what it claims.
-- A skills list: the same skills, the ones this role asks for first.
+- A skills list: the skills this role asks for first. You may drop ones it doesn't need, and add any from "Their skills"
+  below that the role asks for (all of those are true). No other skills.
 - Use only facts in the resume. Never add an employer, title, date, school, degree, skill, tool, number or result.
 - Stay within each paragraph's character limit. Change only what helps; leave the rest out of your answer.
 Reply with only a JSON object mapping paragraph ids to their new text, like {"p0-3": "…", "p0-8": "…"}.`;
@@ -275,13 +276,14 @@ Reply with only a JSON object mapping paragraph ids to their new text, like {"p0
  * Rewrites for the unlocked paragraphs of the developer's own resume ({id: text}), or {} when no model is set
  * up or the call fails. Not yet checked: see checkUnitRewrite.
  */
-export async function tailorUnits(env, units, job) {
+export async function tailorUnits(env, units, job, skills = '') {
   if (!aiEnabled(env) || !units.some((u) => !u.locked)) return {};
   const list = units
     .map((u) => (u.locked ? `[${u.id}] LOCKED: ${u.text}` : `[${u.id}] ${u.kind}, max ${u.max_chars || u.text.length} characters: ${u.text}`))
     .join('\n');
   try {
-    const t = await callModel(env, UNIT_RULES, `Resume paragraphs:\n${list.slice(0, 14000)}\n\n${jobBlock(job)}\n\nYour JSON:`, 2000);
+    const theirs = skills ? `\n\nTheir skills: ${skills}` : '';
+    const t = await callModel(env, UNIT_RULES, `Resume paragraphs:\n${list.slice(0, 14000)}${theirs}\n\n${jobBlock(job)}\n\nYour JSON:`, 2000);
     const m = t.match(/\{[\s\S]*\}/);
     const out = m ? JSON.parse(m[0]) : {};
     return Object.fromEntries(Object.entries(out).filter(([k, v]) => typeof v === 'string' && units.some((u) => u.id === k)));

@@ -92,7 +92,8 @@ test('a rewrite of one paragraph of their own resume goes in only if it adds not
   assert.equal(checkUnitRewrite(bullet, 'Rebuilt pages.', resumeText), 'too short');
   assert.equal(checkUnitRewrite({ ...bullet, locked: true }, bullet.text, resumeText), 'locked');
   assert.equal(checkUnitRewrite(skills, 'TypeScript, React, CSS, Node.js', resumeText), '');
-  assert.equal(checkUnitRewrite(skills, 'TypeScript, React, Node.js', resumeText), 'changed the skills');
+  assert.equal(checkUnitRewrite(skills, 'TypeScript, React, Node.js', resumeText), '', 'dropping one the job doesn’t need is fine');
+  assert.equal(checkUnitRewrite(skills, 'TypeScript, React, Node.js, Elm', resumeText), 'changed the skills', 'adding one that isn’t theirs isn’t');
 });
 
 test('their own PDF: names, contact, job lines and headings are locked; summary, bullets and skills can change', async (t) => {
@@ -298,4 +299,13 @@ test('the built-in resume for a thin profile is organized by the AI when it pass
   assert.equal(calls, 2);
   await applier.stop();
   srv.close();
+});
+
+test('a skills line may take skills from their own list and drop ones the job doesn’t need, nothing else', () => {
+  const resumeText = 'Skills React, TypeScript, Node.js, CSS, Unity';
+  const skills = { id: 'p0-19', kind: 'list', locked: false, max_chars: 80, text: 'React, TypeScript, Node.js, CSS, Unity' };
+  assert.equal(checkUnitRewrite(skills, 'TypeScript, React, Node.js, AWS', resumeText, 'React, TypeScript, Node.js, CSS, Unity, AWS'), '', 'AWS is on their profile (they confirmed it)');
+  assert.equal(checkUnitRewrite(skills, 'TypeScript, React, Node.js, Kubernetes', resumeText, 'React, TypeScript, Node.js, CSS, Unity, AWS'), 'new technology');
+  assert.notEqual(checkUnitRewrite(skills, 'TypeScript, React', resumeText, ''), '', 'keeps at least a few');
+  assert.equal(checkUnitRewrite(skills, 'React, TypeScript, Node.js, CSS, Unity, GameMaker', resumeText, ''), 'changed the skills', 'nothing that isn’t theirs');
 });

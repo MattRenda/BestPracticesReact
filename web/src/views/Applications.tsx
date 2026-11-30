@@ -318,6 +318,7 @@ function StateChip({ state }: { state: Application['state'] }) {
 
 function ApplicationSheet({ app, onClose, onChanged }: { app: Application | null; onClose: () => void; onChanged: () => void }) {
   const [answers, setAnswers] = useState<Record<string, string>>({})
+  const [picked, setPicked] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [current, setCurrent] = useState<Application | null>(app)
@@ -325,6 +326,7 @@ function ApplicationSheet({ app, onClose, onChanged }: { app: Application | null
   if (current?.id !== app?.id) {
     setCurrent(app)
     setAnswers({})
+    setPicked(new Set())
     setError('')
     setChecking(false)
   }
@@ -412,10 +414,28 @@ function ApplicationSheet({ app, onClose, onChanged }: { app: Application | null
             onSubmit={(e) => {
               e.preventDefault()
               const edited = app.answers.filter((a) => answers[a.question] !== undefined && answers[a.question].trim() !== a.answer).map((a) => ({ question: a.question, answer: answers[a.question].trim() }))
-              act(() => api.sendApplication(app.id, edited))
+              const offered = app.skill_suggestions ?? []
+              act(() => api.sendApplication(app.id, edited, offered.filter((k) => picked.has(k)), offered.filter((k) => !picked.has(k))))
             }}
           >
             <p className="small">HireMe filled this out and is waiting for your OK. Change any answer, then send it.</p>
+            {(app.skill_suggestions?.length ?? 0) > 0 && (
+              <fieldset className="field skill-picks">
+                <legend>Skills from this posting that aren’t on your resume</legend>
+                <p className="small muted">Tick the ones you’ve used. They go on this resume and stay on your profile; the rest won’t be suggested again.</p>
+                <div className="chips">
+                  {app.skill_suggestions!.map((k) => (
+                    <label key={k} className={`chip${picked.has(k) ? ' on' : ''}`}>
+                      <input type="checkbox" checked={picked.has(k)} onChange={() => setPicked((cur) => { const n = new Set(cur); if (n.has(k)) n.delete(k); else n.add(k); return n })} />
+                      {k}
+                    </label>
+                  ))}
+                </div>
+                <button type="button" className="link-btn" onClick={() => setPicked(new Set(app.skill_suggestions))}>
+                  I’ve used all of these
+                </button>
+              </fieldset>
+            )}
             {app.answers.map((a) => (
               <label key={a.question} className="field">
                 <span>{a.question}</span>

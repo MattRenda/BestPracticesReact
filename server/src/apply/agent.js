@@ -15,6 +15,7 @@ import { checkUnitRewrite, hasJobLines, letterHtml, profileResume, resumeHeader,
 import { applyRewrites, extractUnits, previewPdf } from './pdf-tailor.js';
 import { autoAnswer } from './answers.js';
 import { regionLimit, livesInRegion, regionName } from '../regions.js';
+import { extractSkills } from '../importer.js';
 
 const FILLER = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'filler.js'), 'utf8');
 const DECLINE = /decline|prefer not|don.?t wish|do not wish|not to (say|answer|disclose|self)|choose not/i;
@@ -276,7 +277,7 @@ export function createApplier(
    */
   async function tailorOwnPdf(p, pdfPath, job) {
     const { units, text } = await extractUnits(pdfPath);
-    const proposed = await tailorUnits(env, units, job);
+    const proposed = await tailorUnits(env, units, job, p.skills);
     const ok = {};
     for (const [id, t] of Object.entries(proposed)) {
       const unit = units.find((u) => u.id === id);
@@ -967,6 +968,17 @@ export function createApplier(
     return ok ? app : null;
   }
 
+  /** The skills the posting asks for that aren't on their resume (or that they've said they haven't used). */
+  function skillSuggestions(app) {
+    const role = db.prepare('SELECT description FROM roles WHERE id = ?').get(app.role_id);
+    const p = db.prepare('SELECT skills, declined_skills FROM dev_profiles WHERE user_id = ?').get(app.dev_id);
+    if (!role?.description || !p) return [];
+    const key = (x) => String(x).trim().toLowerCase();
+    const have = new Set(String(p.skills || '').split(/[,;]/).map(key).filter(Boolean));
+    const no = new Set(parse(p.declined_skills, []).map(key));
+    return extractSkills(role.description, 30).filter((x) => !have.has(key(x)) && !no.has(key(x)));
+  }
+
   function record(app, r) {
     let shotName = null;
     if (r.screenshot) {
@@ -987,6 +999,7 @@ export function createApplier(
          updated_at = datetime('now'), submitted_at = CASE WHEN ? = 'submitted' THEN datetime('now') ELSE submitted_at END
        WHERE id = ?`,
     ).run(r.state, r.error || '', JSON.stringify(r.missing || []), JSON.stringify(r.answers || []), r.coverNote || '', shotName, r.state, app.id);
+    if (r.state === 'review') db.prepare('UPDATE applications SET skill_suggestions = ? WHERE id = ?').run(JSON.stringify(skillSuggestions(app)), app.id);
     if (r.state === 'needs_you' || r.state === 'review') {
       // Failures stay quiet (listed under Applications); only things the developer can act on get an email.
       const dev = db.prepare('SELECT u.email, u.last_seen_at FROM users u WHERE u.id = ?').get(app.dev_id);
@@ -1008,6 +1021,7 @@ export function createApplier(
     const profile = profileFor(app.dev_id);
     if (!role || role.status !== 'open') return { state: 'failed', error: 'This role was taken down' };
     if (!profile) return { state: 'failed', error: 'Profile not found' };
+    if (profile.verify_resume) profile.review_first = 1; // verifying the resume means waiting for their OK, like a review
     const job = { company: startup.name, title: role.title, description: role.description, source: role.source };
     if (role.apply_email) return emailApplication({ app, role, startup, profile, job });
     if (atsApi && secrets && startup.ats_api && !startup.ats_api_error && role.source === 'ats' && String(role.external_id).startsWith(`${startup.ats_api}:`))

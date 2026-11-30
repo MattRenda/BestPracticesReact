@@ -48,6 +48,7 @@ export interface DevProfile {
   /** Fill each application, then wait for the developer to send it. */
   review_first?: boolean
   tailor_resume?: boolean
+  verify_resume?: boolean
   applyMissing?: ApplyField[]
   /** After saving: startups HireMe started applying to because the profile became ready. */
   sent?: string[]
@@ -68,6 +69,7 @@ export interface Application {
   has_screenshot: boolean
   has_resume?: boolean
   has_resume_shot?: boolean
+  skill_suggestions?: string[]
   /** Blocked by an "are you human?" check the developer can do themselves */
   human_check?: boolean
   created_at: string

@@ -51,7 +51,8 @@ export const api = {
   answerApplication: (id: number, answers: { question: string; answer: string }[]) => call<Application>('POST', `/applications/${id}/answers`, { answers }),
   retryApplication: (id: number) => call<Application>('POST', `/applications/${id}/retry`),
   answerAll: (answers: { question: string; answer: string }[]) => call<{ requeued: number }>('POST', '/applications/answers', { answers }),
-  sendApplication: (id: number, answers: { question: string; answer: string }[] = []) => call<Application>('POST', `/applications/${id}/send`, { answers }),
+  sendApplication: (id: number, answers: { question: string; answer: string }[] = [], skills: string[] = [], declined: string[] = []) =>
+    call<Application>('POST', `/applications/${id}/send`, { answers, skills, declined }),
   selfApplied: (id: number) => call<void>('POST', `/applications/${id}/self`),
   markSent: (id: number) => call<void>('POST', `/applications/${id}/sent`),
   clearApplications: () => call<{ cleared: number }>('POST', '/applications/clear'),

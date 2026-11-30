@@ -647,3 +647,8 @@ a { color: var(--moss); }
 .threads li:has(.row-remove) { position: relative; }
 .row-remove { position: absolute; right: 0; bottom: 14px; font-size: 0.9rem; }
 .limit-timer .countdown { font-variant-numeric: tabular-nums; }
+.skill-picks .chips { margin: 6px 0 4px; }
+.skill-picks .chip { display: inline-flex; align-items: center; font-size: 0.85rem; padding: 4px 11px; border-radius: 14px; border: 1px solid var(--rule); color: var(--ink, inherit); cursor: pointer; user-select: none; }
+.skill-picks .chip input { position: absolute; opacity: 0; pointer-events: none; }
+.skill-picks .chip.on { border-color: var(--moss); color: var(--moss-deep); background: color-mix(in srgb, var(--moss) 12%, transparent); font-weight: 700; }
+.skill-picks .chip:focus-within { outline: 2px solid var(--moss); outline-offset: 2px; }

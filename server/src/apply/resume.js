@@ -129,7 +129,13 @@ export function checkUnitRewrite(unit, text, resumeText, extraSkills = '') {
   if ([...digitsIn(t)].some((d) => !known.has(d))) return 'new number';
   const tech = new Set(extractSkills(`${resumeText}\n${extraSkills}`, 999));
   if (extractSkills(t, 999).some((x) => !tech.has(x))) return 'new technology';
-  if (unit.kind === 'list' && listItems(t) !== listItems(unit.text)) return 'changed the skills';
+  if (unit.kind === 'list') {
+    // A skills line may reorder, drop ones the job doesn't need, and add ones from their own skills list.
+    const mine = String(extraSkills).split(/[,;]/).map((x) => x.trim()).filter(Boolean);
+    const allowed = new Set([...listItems(unit.text).split('\n'), ...listItems(mine.join(', ')).split('\n'), ...listItems(mine.map(properSkill).join(', ')).split('\n')].filter(Boolean));
+    const items = listItems(t).split('\n').filter(Boolean);
+    if (items.length < Math.min(3, listItems(unit.text).split('\n').length) || items.some((x) => !allowed.has(x))) return 'changed the skills';
+  }
   return '';
 }
 

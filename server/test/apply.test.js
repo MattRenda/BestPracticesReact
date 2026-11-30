@@ -608,3 +608,35 @@ test('upload and fill are two steps: uploading saves the file; “Fill profile f
   assert.equal(typeof fill.body.parsed, 'object');
   assert.match(JSON.stringify(fill.body.parsed), /React|TypeScript|Renda/i);
 });
+
+test('verify my resume: the application waits with the posting’s skills to tick; ticked ones go on and stay, the rest aren’t asked again', async (t) => {
+  if (!browserOk) return t.skip('no headless browser available');
+  const sid = db.prepare("SELECT startup_id FROM roles WHERE external_id = 'ashby:main'").get().startup_id;
+  const addRole = (x) => db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', ?, ?, 'We use React, TypeScript, Postgres and AWS.', ?, 'React')").run(sid, `ashby:skills-${x}`, `Full-Stack Engineer ${x}`, `${siteBase}/job`).lastInsertRowid;
+  const first = addRole(1);
+  const dev = client();
+  await dev.signIn('verifier@example.com');
+  await dev.req('PUT', '/profile', { ...PROFILE, name: 'Vera Verifier', phone: '916-555-0144', work_authorized: 'yes', needs_sponsorship: 'no', us_citizen: 'yes', verify_resume: true });
+  assert.equal((await dev.req('GET', '/profile')).body.verify_resume, true);
+  await dev.req('POST', `/deck/${first}`, { liked: true });
+  await applier.tick();
+  let a = (await dev.req('GET', '/applications')).body.find((x) => x.role_id === first);
+  assert.equal(a.state, 'review', `${a.state}: ${a.error}`);
+  assert.deepEqual([...a.skill_suggestions].sort(), ['AWS', 'Postgres', 'TypeScript']);
+
+  const sent = await dev.req('POST', `/applications/${a.id}/send`, { skills: ['TypeScript', 'Kubernetes'], declined: ['Postgres', 'AWS'] });
+  assert.equal(sent.status, 200);
+  const prof = (await dev.req('GET', '/profile')).body;
+  assert.match(prof.skills, /TypeScript/, 'a ticked skill is theirs now');
+  assert.doesNotMatch(prof.skills, /Kubernetes/, 'only skills the posting offered can be added this way');
+  await applier.tick();
+  a = (await dev.req('GET', '/applications')).body.find((x) => x.role_id === first);
+  assert.equal(a.state, 'submitted', `${a.state}: ${a.error}`);
+
+  const second = addRole(2);
+  await dev.req('POST', `/deck/${second}`, { liked: true });
+  await applier.tick();
+  const b = (await dev.req('GET', '/applications')).body.find((x) => x.role_id === second);
+  assert.equal(b.state, 'review');
+  assert.deepEqual(b.skill_suggestions, [], 'TypeScript is on their profile now; Postgres and AWS were declined');
+});
