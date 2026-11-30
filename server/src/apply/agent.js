@@ -1119,8 +1119,8 @@ export function createApplier(
     const profile = profileFor(app.dev_id);
     if (!role || role.status !== 'open') return { state: 'failed', error: 'This role was taken down' };
     if (!profile) return { state: 'failed', error: 'Profile not found' };
-    if (profile.verify_resume) profile.review_first = 1; // verifying the resume means waiting for their OK, like a review
-    // Sending one they checked: the resume they saw on the check screen, not a fresh rewrite.
+    // Swipe, tailor, send: nothing waits for the developer any more. An application already waiting from when
+    // there was a check step is sent with the resume they saw on its check screen, not a fresh rewrite.
     if (app.approved && app.resume_locked && app.resume_pdf) {
       try {
         const pic = app.resume_shot && path.join(shotsDir, app.resume_shot);
@@ -1141,11 +1141,6 @@ export function createApplier(
       return apiApplication({ app, role, startup, profile, job });
     const url = targetUrl(role, startup);
     if (!url) return { state: 'failed', error: 'No application page for this role' };
-    // "Review before sending": fill everything, stop short of Submit, and wait for the developer's OK.
-    if (profile.review_first && !app.approved) {
-      const r = await applyTo({ url, profile, job, practice: true, roleId: role.id });
-      return r.state === 'practiced' ? { ...r, state: 'review', error: '' } : r;
-    }
     return applyTo({ url, profile, job, roleId: role.id, human });
   }
 
@@ -1192,8 +1187,6 @@ export function createApplier(
   async function apiApplication({ app, role, startup, profile, job }) {
     const note = await coverNote(env, profile, profile.email, job);
     const answer = async (question, options, short) => savedAnswer(profile, question) || (await answerFor(profile, job, question, options, short));
-    if (profile.review_first && !app.approved)
-      return { state: 'review', coverNote: note, answers: [{ question: `Goes to ${startup.name} through`, answer: startup.ats_api, source: 'api' }] };
     const resume = await resumeFor(profile, job);
     const r = await atsApi.submit({
       system: startup.ats_api,
@@ -1223,7 +1216,6 @@ export function createApplier(
     if (sentToday >= emailDailyCap) return { state: 'queued', error: '', retryLater: true };
     const note = await coverNote(env, profile, profile.email, job);
     const answers = [{ question: 'Sent by email to', answer: role.apply_email, source: 'email' }];
-    if (profile.review_first && !app.approved) return { state: 'review', coverNote: note, answers };
     const resume = await resumeFor(profile, job);
     if (resume.tailored) answers.push({ question: 'Resume', answer: `Tailored to ${job.title} at ${job.company}`, source: 'resume' });
     const links = [['LinkedIn', profile.links?.linkedin], ['GitHub', profile.links?.github], ['Portfolio', profile.links?.portfolio]].filter(([, u]) => u);

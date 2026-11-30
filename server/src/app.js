@@ -135,9 +135,7 @@ export function createApp(
           visible: !!p.visible,
           auto_apply: undefined,
           work_modes: modeList(p.work_modes).length ? modeList(p.work_modes) : MODES,
-          review_first: !!p.review_first,
           tailor_resume: p.tailor_resume !== 0,
-          verify_resume: !!p.verify_resume,
           saved_answers: parse(p.saved_answers, []),
           documents: parse(p.documents, []).map(({ kind, name }) => ({ kind, name })),
           resume_file: undefined,
@@ -272,20 +270,6 @@ export function createApp(
     res.json(p ? { ...p, applyMissing: applyReadiness(applier.profileFor(req.user.id)) } : {});
   });
 
-  // The "Applying for you" switches save the moment they're flipped, on their own (no Save tap, other edits untouched).
-  const SWITCHES = ['review_first', 'tailor_resume', 'verify_resume'];
-  app.patch('/api/profile/switches', requireRole('dev'), (req, res) => {
-    const set = SWITCHES.filter((k) => typeof req.body?.[k] === 'boolean');
-    if (!set.length) return res.status(400).json({ error: 'Nothing to change' });
-    if (!db.prepare('SELECT 1 FROM dev_profiles WHERE user_id = ?').get(req.user.id)) db.prepare('INSERT INTO dev_profiles (user_id) VALUES (?)').run(req.user.id);
-    db.prepare(`UPDATE dev_profiles SET ${set.map((k) => `${k} = @${k}`).join(', ')}, updated_at = datetime('now') WHERE user_id = @id`).run({
-      id: req.user.id,
-      ...Object.fromEntries(set.map((k) => [k, req.body[k] ? 1 : 0])),
-    });
-    const p = db.prepare(`SELECT ${SWITCHES.join(', ')} FROM dev_profiles WHERE user_id = ?`).get(req.user.id);
-    res.json({ review_first: !!p.review_first, tailor_resume: p.tailor_resume !== 0, verify_resume: !!p.verify_resume });
-  });
-
   app.put('/api/profile', requireRole('dev'), (req, res) => {
     const b = req.body || {};
     const links = {
@@ -314,9 +298,7 @@ export function createApp(
       form_notice: str(b.form_notice, 60),
       form_relocate: oneOf(b.form_relocate, ['yes', 'no'], ''),
       form_onsite: oneOf(b.form_onsite, ['yes', 'no'], ''),
-      review_first: b.review_first ? 1 : 0,
       tailor_resume: b.tailor_resume === false ? 0 : 1,
-      verify_resume: b.verify_resume ? 1 : 0,
       saved_answers: JSON.stringify(
         (Array.isArray(b.saved_answers) ? b.saved_answers : [])
           .map((a) => ({ question: str(a?.question, 300), answer: str(a?.answer, 2000) }))
@@ -327,14 +309,14 @@ export function createApp(
     p.work_pref = p.work_modes.includes(',') ? 'any' : p.work_modes;
     db.prepare(
       `INSERT INTO dev_profiles (user_id, name, headline, location, work_pref, years, skills, bio, experience, links, salary_min, visible,
-         phone, work_authorized, needs_sponsorship, us_citizen, auto_apply, saved_answers, form_salary, form_notice, form_relocate, form_onsite, review_first, tailor_resume, verify_resume, work_modes)
+         phone, work_authorized, needs_sponsorship, us_citizen, auto_apply, saved_answers, form_salary, form_notice, form_relocate, form_onsite, tailor_resume, work_modes)
        VALUES (@user_id, @name, @headline, @location, @work_pref, @years, @skills, @bio, @experience, @links, @salary_min, @visible,
-         @phone, @work_authorized, @needs_sponsorship, @us_citizen, @auto_apply, @saved_answers, @form_salary, @form_notice, @form_relocate, @form_onsite, @review_first, @tailor_resume, @verify_resume, @work_modes)
+         @phone, @work_authorized, @needs_sponsorship, @us_citizen, @auto_apply, @saved_answers, @form_salary, @form_notice, @form_relocate, @form_onsite, @tailor_resume, @work_modes)
        ON CONFLICT (user_id) DO UPDATE SET name=@name, headline=@headline, location=@location, work_pref=@work_pref, years=@years,
          skills=@skills, bio=@bio, experience=@experience, links=@links, salary_min=@salary_min, visible=@visible,
          phone=@phone, work_authorized=@work_authorized, needs_sponsorship=@needs_sponsorship, us_citizen=@us_citizen, auto_apply=@auto_apply,
          saved_answers=@saved_answers, form_salary=@form_salary, form_notice=@form_notice, form_relocate=@form_relocate,
-         form_onsite=@form_onsite, review_first=@review_first, tailor_resume=@tailor_resume, verify_resume=@verify_resume, work_modes=@work_modes,
+         form_onsite=@form_onsite, tailor_resume=@tailor_resume, work_modes=@work_modes,
          updated_at=datetime('now')`,
     ).run({ user_id: req.user.id, ...p });
     const saved = getProfile(req.user.id);

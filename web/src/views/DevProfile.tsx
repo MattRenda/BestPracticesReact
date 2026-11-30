@@ -380,33 +380,11 @@ function ApplyingSection({
     </fieldset>
   )
 
-  // A switch takes effect the moment it's flipped (saved on its own), so it can't sit unsaved while applications go out.
-  const flip = (k: 'review_first', on: boolean, label: string) => {
-    onResume({ [k]: on })
-    api.saveSwitches({ [k]: on }).then(
-      (saved) => {
-        onResume(saved)
-        toast(`${label}: ${on ? 'on' : 'off'}`)
-      },
-      (e: Error) => {
-        onResume({ [k]: !on })
-        toast(e.message)
-      },
-    )
-  }
   const answers = p.saved_answers ?? []
   return (
     <fieldset className="group">
       <legend>Applying for you</legend>
-      <p className="group-note">When you swipe right, HireMe fills out and sends the startup’s application with these. Extra questions get positive answers grounded in your resume. Work authorization, sponsorship, degrees and similar facts are always answered accurately.</p>
-      <label className="toggle">
-        <input type="checkbox" checked={!!p.review_first} onChange={(e) => flip('review_first', e.target.checked, 'Check each application before it’s sent')} />
-        <span className="toggle-track" aria-hidden="true" />
-        <span className="toggle-text">
-          <span>Check each application before it’s sent</span>
-          <small>HireMe fills out each application and tailors your resume to the job, then waits for you: look over the form and the resume, tick any of the posting’s skills you’ve used, and tap Send. Off: it sends right away (still tailored).</small>
-        </span>
-      </label>
+      <p className="group-note">When you swipe right, HireMe fills out and sends the startup’s application with these. Extra questions get positive answers grounded in your resume. Work authorization, sponsorship, degrees and similar facts are always answered accurately. A right swipe also counts as saying you’ve used the job’s skills (except any you cross out on the card): they’re added to your skills and to the resume sent.</p>
       <label className="field">
         <span>Phone</span>
         <input type="tel" autoComplete="tel" value={p.phone ?? ''} onChange={(e) => update({ phone: e.target.value })} />

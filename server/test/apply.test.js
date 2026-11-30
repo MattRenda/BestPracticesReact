@@ -287,28 +287,20 @@ test('common questions are answered from the profile and its form defaults; one 
   assert.equal(list.filter((x) => x.state === 'submitted').length, 3);
 });
 
-test('review before sending: HireMe fills the form, then waits for the developer to send it', async (t) => {
+test('nothing waits for the developer: an old “check first” setting is ignored and the application goes straight out', async (t) => {
   if (!browserOk) return t.skip('no browser available');
   const dev = client();
   await dev.signIn('careful@example.com');
-  await dev.req('PUT', '/profile', { ...PROFILE, name: 'Cam Ray', phone: '916-555-0102', work_authorized: 'yes', needs_sponsorship: 'no', us_citizen: 'yes', review_first: true });
+  await dev.req('PUT', '/profile', { ...PROFILE, name: 'Cam Ray', phone: '916-555-0102', work_authorized: 'yes', needs_sponsorship: 'no', us_citizen: 'yes', review_first: true, verify_resume: true });
+  const uid = db.prepare("SELECT id FROM users WHERE email = 'careful@example.com'").get().id;
+  db.prepare('UPDATE dev_profiles SET review_first = 1, verify_resume = 1 WHERE user_id = ?').run(uid); // as an older account had it
   const before = submissions.length;
   const sw = await dev.req('POST', `/deck/${roleId('main')}`, { liked: true });
   assert.equal(sw.body.application?.state, 'queued', JSON.stringify(sw.body));
   await applier.tick();
-  let a = (await dev.req('GET', '/applications')).body[0];
-  assert.equal(a.state, 'review');
-  assert.equal(submissions.length, before, 'nothing sent yet');
-  assert.equal((await dev.req('GET', '/me')).body.counts.toReview, 1);
-  assert.ok(a.answers.some((x) => /why/i.test(x.question)), 'shows what it would send');
-
-  // Edit an answer and send
-  const why = a.answers.find((x) => /why/i.test(x.question));
-  assert.equal((await dev.req('POST', `/applications/${a.id}/send`, { answers: [{ question: why.question, answer: 'I love what Acme builds.' }] })).body.state, 'queued');
-  await applier.tick();
-  a = (await dev.req('GET', '/applications')).body[0];
+  const a = (await dev.req('GET', '/applications')).body[0];
   assert.equal(a.state, 'submitted', `${a.state}: ${a.error}`);
-  assert.equal(submissions.at(-1).why, 'I love what Acme builds.');
+  assert.equal(submissions.length, before + 1);
 });
 
 test('Ashby forms: Yes/No buttons and choice questions titled by a label are answered, so required ones aren’t left empty', async (t) => {
@@ -609,26 +601,27 @@ test('upload and fill are two steps: uploading saves the file; “Fill profile f
   assert.match(JSON.stringify(fill.body.parsed), /React|TypeScript|Renda/i);
 });
 
-test('verify my resume: the application waits with the posting’s skills to tick; ticked ones go on and stay, the rest aren’t asked again', async (t) => {
+test('an application left waiting by the old check step: tick skills, watch the resume change, edit an answer, send it word for word', async (t) => {
   if (!browserOk) return t.skip('no headless browser available');
   const sid = db.prepare("SELECT startup_id FROM roles WHERE external_id = 'ashby:main'").get().startup_id;
-  const addRole = (x) => db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', ?, ?, 'We use React, TypeScript, Postgres and AWS.', ?, 'React')").run(sid, `ashby:skills-${x}`, `Full-Stack Engineer ${x}`, `${siteBase}/job`).lastInsertRowid;
-  const first = addRole(1);
+  const first = db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', 'ashby:skills-1', 'Full-Stack Engineer', 'We use React, TypeScript, Postgres and AWS.', ?, 'React')").run(sid, `${siteBase}/job`).lastInsertRowid;
   const dev = client();
   await dev.signIn('verifier@example.com');
   await dev.req('PUT', '/profile', {
-    ...PROFILE, name: 'Vera Verifier', phone: '916-555-0144', work_authorized: 'yes', needs_sponsorship: 'no', us_citizen: 'yes', verify_resume: true,
+    ...PROFILE, name: 'Vera Verifier', phone: '916-555-0144', work_authorized: 'yes', needs_sponsorship: 'no', us_citizen: 'yes',
     headline: 'Senior full-stack engineer who builds and maintains public websites used by millions of Californians every year',
     experience: `${PROFILE.experience}\n• Led the move of the public site to a component library shared across several teams and products`,
   });
-  assert.equal((await dev.req('GET', '/profile')).body.verify_resume, true);
   await dev.req('POST', `/deck/${first}`, { liked: true });
   await applier.tick();
   let a = (await dev.req('GET', '/applications')).body.find((x) => x.role_id === first);
-  assert.equal(a.state, 'review', `${a.state}: ${a.error}`);
-  assert.deepEqual([...a.skill_suggestions].sort(), ['AWS', 'Postgres', 'TypeScript']);
+  assert.equal(a.state, 'submitted', `${a.state}: ${a.error}`);
+  // As one held by the old check step would be: filled, with its resume, waiting with the posting's skills to tick.
+  db.prepare("UPDATE applications SET state = 'review', approved = 0, resume_locked = 0, skill_suggestions = ? WHERE id = ?").run(JSON.stringify(['AWS', 'Postgres', 'TypeScript']), a.id);
+  a = (await dev.req('GET', '/applications')).body.find((x) => x.role_id === first);
+  assert.equal(a.state, 'review');
 
-  // Ticking redraws the resume with the skill on it; nothing ticked is the resume as it is.
+  // Ticking redraws the resume with the skill on it.
   const pv = await dev.req('POST', `/applications/${a.id}/resume-preview`, { skills: ['TypeScript'] });
   assert.equal(pv.status, 200, JSON.stringify(pv.body));
   assert.match(String(pv.body.image), /^data:image\/jpeg;base64,/);
@@ -638,7 +631,9 @@ test('verify my resume: the application waits with the posting’s skills to tic
   const resumeFile = path.join(applier.shotsDir, `${a.id}-resume.pdf`);
   assert.doesNotMatch((await extractUnits(resumeFile)).text, /TypeScript/);
 
-  const sent = await dev.req('POST', `/applications/${a.id}/send`, { skills: ['TypeScript', 'Kubernetes'], declined: ['Postgres', 'AWS'] });
+  const why = a.answers.find((x) => /why/i.test(x.question));
+  const edits = why ? [{ question: why.question, answer: 'I love what Acme builds.' }] : [];
+  const sent = await dev.req('POST', `/applications/${a.id}/send`, { answers: edits, skills: ['TypeScript', 'Kubernetes'], declined: ['Postgres', 'AWS'] });
   assert.equal(sent.status, 200);
   const approved = readFileSync(resumeFile);
   assert.match((await extractUnits(resumeFile)).text, /TypeScript/, 'the resume they looked at is the one kept');
@@ -649,24 +644,5 @@ test('verify my resume: the application waits with the posting’s skills to tic
   a = (await dev.req('GET', '/applications')).body.find((x) => x.role_id === first);
   assert.equal(a.state, 'submitted', `${a.state}: ${a.error}`);
   assert.ok(readFileSync(resumeFile).equals(approved), 'sent word for word, not rewritten again');
-
-  const second = addRole(2);
-  await dev.req('POST', `/deck/${second}`, { liked: true });
-  await applier.tick();
-  const b = (await dev.req('GET', '/applications')).body.find((x) => x.role_id === second);
-  assert.equal(b.state, 'review');
-  assert.deepEqual(b.skill_suggestions, [], 'TypeScript is on their profile now; Postgres and AWS were declined');
-});
-
-test('the Applying-for-you switches save the moment they’re flipped, without touching other unsaved edits', async () => {
-  const dev = client();
-  await dev.signIn('switches@example.com');
-  await dev.req('PUT', '/profile', { ...PROFILE, name: 'Sam Switch' });
-  const r = await dev.req('PATCH', '/profile/switches', { verify_resume: true });
-  assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.deepEqual(r.body, { review_first: false, tailor_resume: true, verify_resume: true });
-  const p = (await dev.req('GET', '/profile')).body;
-  assert.equal(p.verify_resume, true);
-  assert.equal(p.name, 'Sam Switch');
-  assert.equal((await dev.req('PATCH', '/profile/switches', { name: 'x' })).status, 400);
+  if (why) assert.equal(submissions.at(-1).why, 'I love what Acme builds.');
 });
