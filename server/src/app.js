@@ -394,6 +394,21 @@ export function createApp(
     const parsed = await parseResume(buf, { log, hints: { fileName: req.body?.name, email: req.user.email } });
     res.json({ resume_name: name, parsed: parsed.fields, unreadable: parsed.empty });
   });
+  // Reads the resume they've uploaded and suggests profile fields from it (the app fills them in for review).
+  app.post('/api/profile/resume/fill', requireRole('dev'), async (req, res) => {
+    const p = db.prepare('SELECT resume_file, resume_name FROM dev_profiles WHERE user_id = ?').get(req.user.id);
+    if (!p?.resume_file) return res.status(404).json({ error: 'Upload your resume first' });
+    if (auth.limited(`resume:${req.user.id}`, 20, 24 * 3600_000)) return res.status(429).json({ error: 'That’s a lot of resumes today. Try again tomorrow.' });
+    let buf;
+    try {
+      buf = readFileSync(path.join(applier.resumesDir, p.resume_file));
+    } catch {
+      return res.status(404).json({ error: 'Your resume file is missing. Upload it again.' });
+    }
+    const parsed = await parseResume(buf, { log, hints: { fileName: p.resume_name, email: req.user.email } });
+    res.json({ resume_name: p.resume_name, parsed: parsed.fields, unreadable: parsed.empty });
+  });
+
   app.get('/api/profile/resume', requireRole('dev'), (req, res) => {
     const p = db.prepare('SELECT resume_file, resume_name FROM dev_profiles WHERE user_id = ?').get(req.user.id);
     if (!p?.resume_file) return res.status(404).json({ error: 'No resume uploaded' });

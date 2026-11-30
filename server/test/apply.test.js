@@ -592,3 +592,19 @@ test('a "Start typing…" box that lists nothing until you type still gets answe
   const a = r.answers.find((x) => /hear about/i.test(x.question));
   assert.equal(a?.answer, 'Other', 'HireMe isn’t a choice, so the honest pick is Other');
 });
+
+test('upload and fill are two steps: uploading saves the file; “Fill profile from resume” reads the saved one', async () => {
+  const dev = client();
+  await dev.signIn('twostep@example.com');
+  assert.equal((await dev.req('POST', '/profile/resume/fill')).status, 404, 'nothing to read before an upload');
+  const pdf = readFileSync(path.join(here, 'fixtures/resume-classic.pdf'));
+  const up = await dev.req('POST', '/profile/resume', { name: 'Matthew_Renda.pdf', data: pdf.toString('base64') });
+  assert.equal(up.status, 200);
+  assert.equal(up.body.parsed, undefined, 'uploading alone doesn’t read it');
+  const fill = await dev.req('POST', '/profile/resume/fill');
+  assert.equal(fill.status, 200);
+  assert.equal(fill.body.resume_name, 'Matthew_Renda.pdf');
+  assert.equal(fill.body.unreadable, false);
+  assert.equal(typeof fill.body.parsed, 'object');
+  assert.match(JSON.stringify(fill.body.parsed), /React|TypeScript|Renda/i);
+});

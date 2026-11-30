@@ -500,6 +500,7 @@ a { color: var(--moss); }
 .upload-choice.busy { cursor: progress; opacity: 0.75; }
 .choice:disabled { cursor: default; opacity: 0.6; }
 .head-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.head-note { margin: 8px 0 0; }
 @media (max-width: 720px) { .start-choices { grid-template-columns: 1fr; } }
 
 /* ---------- applications ---------- */

@@ -20,7 +20,8 @@ export function DevProfileView({ isGuest, pendingEmail, onSaved }: { isGuest: bo
   const [saving, setSaving] = useState(false)
   const [toast, setToast] = useToast()
   const [reading, setReading] = useState(false)
-  const [filled, setFilled] = useState<{ from: string; count: number; unreadable: boolean } | null>(null)
+  const [uploading, setUploading] = useState(false)
+  const [filled, setFilled] = useState<{ from: string; count: number; unreadable: boolean; before: DevProfile } | null>(null)
 
   useEffect(() => {
     api.profile().then(setP, (e: Error) => setToast(e.message))
@@ -31,37 +32,41 @@ export function DevProfileView({ isGuest, pendingEmail, onSaved }: { isGuest: bo
     setDirty(true)
   }
 
-  async function fillFromResume(e: ChangeEvent<HTMLInputElement>) {
+  // Saves the file only. Filling the profile from it is its own step (fillProfile), so nothing changes by surprise.
+  async function uploadResume(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file || !p) return
+    setUploading(true)
+    try {
+      const r = await uploadResumeFile(file)
+      setP((cur) => ({ ...cur, has_resume: true, resume_name: r.resume_name }))
+      setFilled(null)
+      setToast('Resume saved. Tap “Fill profile from resume” to fill in your profile from it.')
+    } catch (err) {
+      setToast((err as Error).message)
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  // Reads the uploaded resume and puts what it says into the profile, replacing those fields, for review before Save.
+  async function fillProfile() {
+    if (!p) return
     setReading(true)
     try {
-      const r = await uploadResumeFile(file, true)
-      const [next, count] = fillEmpty(p, r.parsed ?? {})
-      setP({ ...next, has_resume: true, resume_name: r.resume_name })
-      if (count) setDirty(true)
-      setFilled({ from: r.resume_name, count, unreadable: !!r.unreadable })
+      const r = await api.fillFromResume()
+      const [next, count] = fillFrom(p, r.parsed ?? {})
+      setFilled({ from: r.resume_name, count, unreadable: !!r.unreadable, before: p })
+      if (count) {
+        setP(next)
+        setDirty(true)
+      }
       window.scrollTo({ top: 0 })
     } catch (err) {
       setToast((err as Error).message)
     } finally {
       setReading(false)
-    }
-  }
-
-  async function onImport(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-    try {
-      const data = JSON.parse(await file.text()) as DevProfile
-      if (typeof data !== 'object' || !data) throw new Error()
-      const keys: (keyof DevProfile)[] = ['name', 'headline', 'location', 'work_pref', 'years', 'skills', 'bio', 'experience', 'links', 'salary_min']
-      update(Object.fromEntries(keys.filter((k) => data[k] != null).map((k) => [k, data[k]])))
-      setToast('Imported — check it over, then save')
-    } catch {
-      setToast('That file isn’t a HireMe profile (.json)')
     }
   }
 
@@ -123,14 +128,25 @@ export function DevProfileView({ isGuest, pendingEmail, onSaved }: { isGuest: bo
         <p className="lede">HireMe fills out every application from this. It also decides which roles show up first.</p>
         <div className="head-actions">
           <label className="btn ghost small import">
-            {reading ? 'Reading…' : 'Fill in from resume'}
-            <input type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" onChange={fillFromResume} disabled={reading} />
+            {uploading ? 'Uploading…' : p.has_resume ? 'Replace resume' : 'Upload resume'}
+            <input type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" onChange={uploadResume} disabled={uploading} />
           </label>
-          <label className="btn ghost small import">
-            Import from file
-            <input type="file" accept=".json,application/json" onChange={onImport} />
-          </label>
+          <button type="button" className="btn small" onClick={fillProfile} disabled={!p.has_resume || reading || uploading} title={p.has_resume ? '' : 'Upload your resume first'}>
+            {reading ? 'Reading…' : 'Fill profile from resume'}
+          </button>
         </div>
+        <p className="small muted head-note">
+          {p.has_resume ? (
+            <>
+              Your resume:{' '}
+              <a href="/api/profile/resume" target="_blank" rel="noreferrer">
+                {p.resume_name || 'Resume.pdf'}
+              </a>
+            </>
+          ) : (
+            'PDF, or a screenshot or photo of it.'
+          )}
+        </p>
       </header>
 
       {isGuest && (
@@ -159,12 +175,21 @@ export function DevProfileView({ isGuest, pendingEmail, onSaved }: { isGuest: bo
             </>
           ) : filled.count ? (
             <>
-              Filled in {filled.count} {filled.count === 1 ? 'field' : 'fields'} from <b>{filled.from}</b>. Check them over, especially your
-              headline, add anything missing, then save.
+              Filled in {filled.count} {filled.count === 1 ? 'field' : 'fields'} from <b>{filled.from}</b>. Check them over, then save.{' '}
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => {
+                  setP(filled.before)
+                  setFilled(null)
+                }}
+              >
+                Undo
+              </button>
             </>
           ) : (
             <>
-              Nothing new to fill in from <b>{filled.from}</b>. It’s saved as your resume for applications.
+              Your profile already matches <b>{filled.from}</b>; nothing to change.
             </>
           )}
         </p>
@@ -271,20 +296,21 @@ export function DevProfileView({ isGuest, pendingEmail, onSaved }: { isGuest: bo
 const TEXT_FIELDS = ['name', 'headline', 'location', 'phone', 'skills', 'bio', 'experience'] as const
 
 /** Copies suggestions into fields that are still empty; never overwrites what the developer wrote. */
-function fillEmpty(cur: DevProfile, s: Partial<DevProfile>): [DevProfile, number] {
+/** The profile with what the resume says put in (replacing those fields), and how many fields changed. */
+function fillFrom(cur: DevProfile, s: Partial<DevProfile>): [DevProfile, number] {
   const next: DevProfile = { ...cur, links: { ...cur.links } }
   let count = 0
   for (const k of TEXT_FIELDS)
-    if (s[k] && !cur[k]?.trim()) {
+    if (s[k]?.trim() && s[k]?.trim() !== cur[k]?.trim()) {
       next[k] = s[k]
       count++
     }
-  if (s.years != null && cur.years == null) {
+  if (s.years != null && s.years !== cur.years) {
     next.years = s.years
     count++
   }
   for (const k of ['github', 'linkedin', 'portfolio'] as const)
-    if (s.links?.[k] && !cur.links?.[k]) {
+    if (s.links?.[k] && s.links[k] !== cur.links?.[k]) {
       next.links = { ...next.links, [k]: s.links[k] }
       count++
     }
@@ -333,7 +359,6 @@ function ApplyingSection({
   onResume: (patch: Partial<DevProfile>) => void
   toast: (m: string) => void
 }) {
-  const [uploading, setUploading] = useState(false)
   const yesNo = (k: 'work_authorized' | 'needs_sponsorship' | 'us_citizen', legend: string) => (
     <fieldset className="field radios inline">
       <legend>{legend}</legend>
@@ -345,22 +370,6 @@ function ApplyingSection({
       ))}
     </fieldset>
   )
-
-  async function upload(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-    setUploading(true)
-    try {
-      const r = await uploadResumeFile(file)
-      onResume({ has_resume: true, resume_name: r.resume_name })
-      toast('Resume uploaded')
-    } catch (err) {
-      toast((err as Error).message)
-    } finally {
-      setUploading(false)
-    }
-  }
 
   const answers = p.saved_answers ?? []
   return (
@@ -398,10 +407,6 @@ function ApplyingSection({
             <a href="/api/profile/resume" target="_blank" rel="noreferrer">
               {p.resume_name || 'Resume.pdf'}
             </a>
-            <label className="link-btn upload">
-              Replace
-              <input type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" onChange={upload} />
-            </label>
             <button
               type="button"
               className="link-btn quiet"
@@ -412,11 +417,7 @@ function ApplyingSection({
           </p>
         ) : (
           <p className="resume-row">
-            <span className="muted small">None uploaded. HireMe makes one from your profile; uploading yours makes applications stronger.</span>
-            <label className="btn ghost small upload">
-              {uploading ? 'Uploading…' : 'Upload PDF or image'}
-              <input type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" onChange={upload} disabled={uploading} />
-            </label>
+            <span className="muted small">None uploaded. HireMe makes one from your profile; uploading yours (top of this page) makes applications stronger.</span>
           </p>
         )}
       </div>
