@@ -250,6 +250,38 @@ export function createApplier(
    */
   async function resumeFor(p, job = null) {
     if (p.approvedResume) return p.approvedResume; // the one they checked and sent: word for word
+    const r = await resumeDraft(p, job);
+    return job ? withJobSkills(r, p, job) : r;
+  }
+  /**
+   * The posting's skills that are theirs (on their profile: a right swipe puts them there) go onto the resume's
+   * skills lines, where there's room, so the resume lists what this job asks for. The rest of the page is untouched.
+   */
+  async function withJobSkills(r, p, job) {
+    if (!r?.buffer) return r;
+    const mine = new Set(String(p.skills || '').split(/[,;]/).map((x) => x.trim().toLowerCase()).filter(Boolean));
+    const want = extractSkills(`${job.title}\n${job.description}`, 10).filter((k) => mine.has(k.toLowerCase()));
+    if (!want.length) return r;
+    const tmp = mkdtempSync(path.join(tmpdir(), 'hireme-skills-'));
+    try {
+      const src = path.join(tmp, 'in.pdf');
+      writeFileSync(src, Buffer.from(r.buffer));
+      const { units } = await extractUnits(src);
+      const { rewrites, placed } = addSkillsToUnits(units, want);
+      if (!Object.keys(rewrites).length) return r;
+      const out = path.join(tmp, 'out.pdf');
+      const { applied = [] } = await applyRewrites(src, out, rewrites);
+      if (!applied.length) return r;
+      log.info?.(`[resume] added the posting's skills: ${applied.flatMap((id) => placed[id] || []).join(', ')}`);
+      return { ...r, buffer: readFileSync(out), preview: (await pdfPicture(out)) || r.preview, tailored: true };
+    } catch (e) {
+      log.warn?.(`adding the posting's skills failed: ${e.message}`);
+      return r;
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+  async function resumeDraft(p, job) {
     if (p.resume_file) {
       const own = path.join(resumesDir, p.resume_file);
       let buffer;

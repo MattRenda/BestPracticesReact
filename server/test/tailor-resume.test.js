@@ -354,3 +354,23 @@ test('ticked skills go on the skills line they belong on, only where there is ro
   const tight = addSkillsToUnits(units, Array.from({ length: 80 }, (_, i) => `Tool${i}`));
   assert.ok(tight.left.length > 0, 'what doesn’t fit is left off, not squeezed');
 });
+
+test('the posting’s skills that are on their profile go onto their own resume’s skills lines (no model needed)', async (t) => {
+  if (!pymupdf) return t.skip('PyMuPDF not installed');
+  const { openDb } = await import('../src/db.js');
+  const { createApplier } = await import('../src/apply/agent.js');
+  const { copyFileSync, writeFileSync } = await import('node:fs');
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'hireme-jobskills-'));
+  const applier = createApplier(openDb(':memory:'), { dataDir, autoStart: false, env: {}, log: { info() {}, warn() {}, error() {} } });
+  copyFileSync(LABELS, path.join(applier.resumesDir, 'own.pdf'));
+  const p = { name: 'Matthew J Renda', email: 'm@example.com', resume_file: 'own.pdf', skills: 'React, Python, Kafka, Go', links: {} };
+  const posting = { company: 'Acme', title: 'Backend Engineer', description: 'We use Go, Kafka, Kubernetes and Python.' };
+  const r = await applier.resumeFor(p, posting);
+  const out = path.join(dataDir, 'check.pdf');
+  writeFileSync(out, r.buffer);
+  const text = (await extractUnits(out)).text;
+  assert.match(text, /HTML\/CSS, Go/, 'Go on the Languages line');
+  assert.match(text, /MongoDB, Kafka/, 'Kafka on the Databases line');
+  assert.doesNotMatch(text, /Kubernetes/, 'not on their profile: not added');
+  assert.equal(r.tailored, true);
+});

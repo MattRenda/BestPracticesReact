@@ -122,6 +122,7 @@ export interface RoleCard {
   posted_at: string | null
   apply_url: string
   sharedSkills: string[]
+  notUsed?: string[] // the job's skills they've said they haven't used (left off when they swipe right)
   startup: Startup
 }
 

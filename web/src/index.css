@@ -659,3 +659,12 @@ a { color: var(--moss); }
 .live-resume { margin: 4px 0 14px; }
 .live-resume img { display: block; width: 100%; border: 1px solid var(--rule); border-radius: 8px; background: #fff; transition: opacity 0.2s; }
 .live-resume img.stale { opacity: 0.55; }
+
+/* Job skills on a card: yours (filled), ones a right swipe adds (tap to mark "haven't used": crossed out). */
+.card-body .chips li.new, .skill-chips li.new, .card-body .chips li.off, .skill-chips li.off { padding: 0; border: 0; }
+.chips li.new button, .chips li.off button { font: inherit; color: var(--ink); background: none; cursor: pointer; border: 1px solid var(--rule); border-radius: 14px; padding: 4px 12px; }
+.chips li.new button { border-color: color-mix(in srgb, var(--moss) 45%, var(--rule)); }
+.chips li.off button { color: var(--muted); text-decoration: line-through; border-style: dashed; }
+.skill-chips li.hit { padding: 4px 12px; }
+.skill-note { font-size: var(--t-sm); color: var(--muted); margin: -4px 0 8px !important; }
+.details-skills { margin: 4px 0 14px; }

@@ -494,6 +494,7 @@ export function createApp(
     const me = getProfile(req.user.id);
     if (!profileComplete(me)) return res.status(409).json({ error: 'Finish your profile first', needsProfile: true });
     const mine = new Set(skillList(me.skills));
+    const declinedKeys = new Set(parse(db.prepare('SELECT declined_skills FROM dev_profiles WHERE user_id = ?').get(req.user.id)?.declined_skills, []).map((k) => String(k).toLowerCase()));
     const rows = db
       .prepare(
         `SELECT r.*, s.name AS s_name, s.website AS s_website, s.domain AS s_domain, s.headcount AS s_headcount, s.stage AS s_stage,
@@ -538,10 +539,28 @@ export function createApp(
         posted_at: r.posted_at,
         apply_url: r.apply_url,
         sharedSkills: overlap,
+        notUsed: String(r.skills || '').split(',').map((x) => x.trim()).filter((k) => k && declinedKeys.has(k.toLowerCase())),
         startup: { id: r.startup_id, name: r.s_name, website: r.s_website, domain: r.s_domain, headcount: r.s_headcount, stage: r.s_stage, one_liner: r.s_one_liner, about: r.s_about, location: r.s_location },
       })),
     );
   });
+
+  /** A right swipe's skills: the role's skills, less the ones they marked "haven't used", become theirs. */
+  function confirmSkills(userId, roleId, notUsedRaw) {
+    const role = db.prepare('SELECT skills FROM roles WHERE id = ?').get(roleId);
+    const p = db.prepare('SELECT skills, declined_skills FROM dev_profiles WHERE user_id = ?').get(userId);
+    if (!role || !p) return;
+    const key = (x) => String(x).trim().toLowerCase();
+    const roleSkills = String(role.skills || '').split(',').map((x) => x.trim()).filter(Boolean);
+    const notUsed = new Set((Array.isArray(notUsedRaw) ? notUsedRaw : []).map(key));
+    const used = roleSkills.filter((k) => !notUsed.has(key(k)));
+    const have = new Set(String(p.skills || '').split(/[,;]/).map(key).filter(Boolean));
+    const add = used.filter((k) => !have.has(key(k)));
+    const skills = [String(p.skills || '').trim(), ...add].filter(Boolean).join(', ');
+    const usedKeys = new Set(used.map(key));
+    const declined = [...new Set([...parse(p.declined_skills, []).filter((k) => !usedKeys.has(key(k))), ...roleSkills.filter((k) => notUsed.has(key(k)))])];
+    db.prepare('UPDATE dev_profiles SET skills = ?, declined_skills = ? WHERE user_id = ?').run(skills, JSON.stringify(declined), userId);
+  }
 
   /** Swipe right: HireMe applies (or asks for what it still needs). Swipe left: skip. */
   app.post('/api/deck/:roleId', requireRole('dev'), (req, res) => {
@@ -549,6 +568,9 @@ export function createApp(
     const role = db.prepare(`SELECT r.id, r.apply_url FROM roles r JOIN startups s ON s.id = r.startup_id WHERE r.id = @id AND ${LIVE}`).get({ id: roleId, max: MAX_HEADCOUNT });
     if (!role) return res.status(404).json({ error: 'That role isn’t open anymore' });
     const liked = req.body?.liked ? 1 : 0;
+    // Swiping right says "I've used the skills on this card" (the card says so): they join the profile and go on
+    // the resume for this job. Any the developer tapped off ("haven't used") are remembered and left off.
+    if (liked && !req.user.isGuest) confirmSkills(req.user.id, roleId, req.body?.not_used);
     db.prepare(
       `INSERT INTO dev_swipes (dev_id, role_id, liked) VALUES (?, ?, ?)
        ON CONFLICT (dev_id, role_id) DO UPDATE SET liked = excluded.liked, created_at = datetime('now')`,

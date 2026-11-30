@@ -62,7 +62,7 @@ export const api = {
   cancelApplication: (id: number) => call<void>('DELETE', `/applications/${id}`),
 
   roleDeck: () => call<RoleCard[]>('GET', '/deck'),
-  swipeRole: (roleId: number, liked: boolean) => call<SwipeResult>('POST', `/deck/${roleId}`, { liked }),
+  swipeRole: (roleId: number, liked: boolean, notUsed: string[] = []) => call<SwipeResult>('POST', `/deck/${roleId}`, { liked, not_used: notUsed }),
   undoRole: (roleId: number) => call<void>('DELETE', `/deck/${roleId}`),
   saved: () => call<SavedRole[]>('GET', '/saved'),
 

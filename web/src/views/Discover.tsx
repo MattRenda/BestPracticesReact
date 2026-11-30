@@ -31,10 +31,23 @@ export function Discover({ me, onChange }: { me: Me; onChange: () => void }) {
   }, [setToast])
   useEffect(load, [load])
 
+  // Per card: the job's skills they've tapped as "haven't used" (starting from ones they've said so before).
+  const [notUsed, setNotUsed] = useState<Record<number, string[]>>({})
+  const notUsedRef = useRef(notUsed)
+  useEffect(() => {
+    notUsedRef.current = notUsed
+  }, [notUsed])
+  const skipsFor = (c: RoleCard) => notUsed[c.id] ?? c.notUsed ?? []
+  const toggleSkill = (c: RoleCard, skill: string) =>
+    setNotUsed((cur) => {
+      const now = cur[c.id] ?? c.notUsed ?? []
+      return { ...cur, [c.id]: now.includes(skill) ? now.filter((x) => x !== skill) : [...now, skill] }
+    })
+
   const onSwipe = useCallback(
     async (card: RoleCard, liked: boolean) => {
       try {
-        const r = await api.swipeRole(card.id, liked)
+        const r = await api.swipeRole(card.id, liked, notUsedRef.current[card.id] ?? card.notUsed ?? [])
         if (r.application) setToast(`Applying to ${card.startup.name}`)
         else if (r.waiting) setWaiting((n) => n + 1)
         onChange()
@@ -116,7 +129,7 @@ export function Discover({ me, onChange }: { me: Me; onChange: () => void }) {
         yesLabel="Apply"
         behindLabel={(c) => c.startup.name}
         cardLabel={(c) => `${c.title} at ${c.startup.name}`}
-        renderCard={(c) => <RoleCardView c={c} onReported={load} />}
+        renderCard={(c) => <RoleCardView c={c} onReported={load} notUsed={skipsFor(c)} onToggle={(k) => toggleSkill(c, k)} />}
         empty={
           <>
             <h2>You’ve seen every open role</h2>
@@ -150,7 +163,7 @@ function placeParts(c: RoleCard): string[] {
  * The job's skills as chips, never cut off: the ones you have first, and whatever doesn't fit in the space the
  * card leaves folds into "+N more" (all of them are in Show details).
  */
-function FitChips({ list, highlight }: { list: string; highlight: string[] }) {
+function FitChips({ list, highlight, notUsed, onToggle }: { list: string; highlight: string[]; notUsed: string[]; onToggle: (skill: string) => void }) {
   const hi = new Set(highlight.map((h) => h.toLowerCase()))
   const all = list.split(',').map((x) => x.trim()).filter(Boolean)
   const items = [...all.filter((x) => hi.has(x.toLowerCase())), ...all.filter((x) => !hi.has(x.toLowerCase()))]
@@ -186,16 +199,37 @@ function FitChips({ list, highlight }: { list: string; highlight: string[] }) {
   return (
     <ul className="chips" ref={ref}>
       {items.slice(0, shown).map((x) => (
-        <li key={x} className={hi.has(x.toLowerCase()) ? 'hit' : undefined}>
-          {x}
-        </li>
+        <SkillChip key={x} skill={x} have={hi.has(x.toLowerCase())} off={notUsed.includes(x)} onToggle={onToggle} />
       ))}
       {more > 0 && <li className="more">+{more} more</li>}
     </ul>
   )
 }
 
-function RoleCardView({ c, onReported }: { c: RoleCard; onReported: () => void }) {
+/** One skill: yours already (highlighted), or one a right swipe adds unless tapped off ("haven't used"). */
+function SkillChip({ skill, have, off, onToggle }: { skill: string; have: boolean; off: boolean; onToggle: (skill: string) => void }) {
+  if (have) return <li className="hit">{skill}</li>
+  return (
+    <li className={off ? 'off' : 'new'}>
+      <button type="button" aria-pressed={!off} title={off ? 'You haven’t used this: left off your resume' : 'Tap if you haven’t used this'} onClick={() => onToggle(skill)}>
+        {skill}
+      </button>
+    </li>
+  )
+}
+function SkillChips({ items, highlight, notUsed, onToggle }: { items: string[]; highlight: string[]; notUsed: string[]; onToggle: (skill: string) => void }) {
+  const hi = new Set(highlight.map((h) => h.toLowerCase()))
+  return (
+    <ul className="chips skill-chips">
+      {items.map((x) => (
+        <SkillChip key={x} skill={x} have={hi.has(x.toLowerCase())} off={notUsed.includes(x)} onToggle={onToggle} />
+      ))}
+    </ul>
+  )
+}
+
+function RoleCardView({ c, onReported, notUsed, onToggle }: { c: RoleCard; onReported: () => void; notUsed: string[]; onToggle: (skill: string) => void }) {
+  const newSkills = c.skills.split(',').map((x) => x.trim()).filter((x) => x && !c.sharedSkills.some((h) => h.toLowerCase() === x.toLowerCase()))
   const s = c.startup
   const pay = salaryRange(c.salary_min, c.salary_max)
   const [details, setDetails] = useState(false)
@@ -216,7 +250,8 @@ function RoleCardView({ c, onReported }: { c: RoleCard; onReported: () => void }
         {c.skills ? (
           <>
             <p className="card-sub">Skills for this job</p>
-            <FitChips list={c.skills} highlight={c.sharedSkills} />
+            {newSkills.length > 0 && <p className="skill-note">Swipe right and these go on your resume. Tap any you haven’t used.</p>}
+            <FitChips list={c.skills} highlight={c.sharedSkills} notUsed={notUsed} onToggle={onToggle} />
           </>
         ) : (
           <p className="muted small">The posting doesn’t name specific skills. Tap Show details to read it.</p>
@@ -229,7 +264,14 @@ function RoleCardView({ c, onReported }: { c: RoleCard; onReported: () => void }
             <p className="muted small">
               {s.name} · {[WORK_LABEL[c.work_mode], c.location, pay, c.equity && `${c.equity} equity`].filter(Boolean).join(' · ')}
             </p>
-            {c.skills && <p className="small"><strong>Skills:</strong> {c.skills}</p>}
+            {c.skills && (
+              <div className="details-skills">
+                <p className="small">
+                  <strong>Skills for this job.</strong> {newSkills.length > 0 ? 'Swipe right and these go on your resume. Tap any you haven’t used.' : 'All on your profile.'}
+                </p>
+                <SkillChips items={c.skills.split(',').map((x) => x.trim()).filter(Boolean)} highlight={c.sharedSkills} notUsed={notUsed} onToggle={onToggle} />
+              </div>
+            )}
             {c.description ? paragraphs(c.description) : <p className="muted">No description yet.</p>}
             {(s.about || s.one_liner) && (
               <>

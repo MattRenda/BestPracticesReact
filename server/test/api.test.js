@@ -419,3 +419,22 @@ test('Remote / Hybrid / On-site on the profile filters the deck; at least one ki
   saved = (await dev.req('PUT', '/profile', { ...DEV_PROFILE, work_modes: [] })).body;
   assert.deepEqual(saved.work_modes, ['remote'], 'none ticked: the onboarding choice (remote) stands');
 });
+
+test('swiping right confirms the card’s skills: used ones join the profile, tapped-off ones are remembered and come pre-marked', async () => {
+  const first = listedRole({ name: 'Skill Co', skills: 'React, Go, Kafka, Rust' });
+  const second = listedRole({ name: 'Skill Two', skills: 'Rust, Elixir' });
+  const dev = client();
+  await dev.signIn('skills-swipe@example.com');
+  await dev.req('PUT', '/profile', { ...DEV_PROFILE, skills: 'React, TypeScript' });
+  const card = (await dev.req('GET', '/deck')).body.find((c) => c.id === first.rid);
+  assert.deepEqual(card.notUsed, []);
+  assert.equal((await dev.req('POST', `/deck/${first.rid}`, { liked: true, not_used: ['Rust'] })).status, 200);
+  const prof = (await dev.req('GET', '/profile')).body;
+  assert.equal(prof.skills.toLowerCase(), 'react, typescript, go, kafka', 'Go and Kafka added; React was already there; Rust tapped off');
+  assert.deepEqual(JSON.parse(prof.declined_skills), ['Rust']);
+  const next = (await dev.req('GET', '/deck')).body.find((c) => c.id === second.rid);
+  assert.deepEqual(next.notUsed, ['Rust'], 'what they said they haven’t used comes pre-marked');
+  // A left swipe changes nothing.
+  await dev.req('POST', `/deck/${second.rid}`, { liked: false });
+  assert.equal((await dev.req('GET', '/profile')).body.skills, prof.skills);
+});
