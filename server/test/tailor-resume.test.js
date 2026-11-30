@@ -332,3 +332,25 @@ test('“Label: items” lines stay one per line with their label; a bullet mark
   assert.ok(lines.some((l) => /^Frameworks\s*:\s*React, Redux, Express, React Native$/.test(l.trim())), 'a rewrite that changed the label is skipped');
   assert.match(after.text, /▪\s*Fizld is a SaaS company\. Using AWS/, 'the bullet mark stays');
 });
+
+test('ticked skills go on the skills line they belong on, only where there is room, never twice', async (t) => {
+  const { extractUnits } = await import('../src/apply/pdf-tailor.js');
+  const { addSkillsToUnits } = await import('../src/apply/resume.js');
+  let units;
+  try {
+    ({ units } = await extractUnits(LABELS));
+  } catch (e) {
+    return t.skip(`no PDF tools: ${e.message}`);
+  }
+  const r = addSkillsToUnits(units, ['Go', 'Kubernetes', 'react', 'GraphQL', 'Kafka']);
+  const line = (start) => Object.values(r.rewrites).find((x) => x.startsWith(start)) || '';
+  assert.match(line('Languages:'), /, Go$/);
+  assert.match(line('Cloud Services:'), /Kubernetes/);
+  assert.match(line('Databases:'), /MongoDB, Kafka$/, 'a data tool goes on the data line, even a one-item one');
+  assert.match(line('Frameworks:'), /GraphQL/);
+  assert.ok(Object.values(r.rewrites).every((x) => !/, React(,|$)/.test(x)), 'React is already on it');
+  assert.ok(!Object.values(r.rewrites).some((x) => x.startsWith('SDLC')));
+  for (const [id, text] of Object.entries(r.rewrites)) assert.ok(text.length <= units.find((u) => u.id === id).max_chars);
+  const tight = addSkillsToUnits(units, Array.from({ length: 80 }, (_, i) => `Tool${i}`));
+  assert.ok(tight.left.length > 0, 'what doesn’t fit is left off, not squeezed');
+});

@@ -250,6 +250,7 @@ export function openDb(file = DB_PATH) {
   addColumns('applications', [['approved', 'INTEGER NOT NULL DEFAULT 0'], ['cleared', 'INTEGER NOT NULL DEFAULT 0']]); // cleared: hidden from the list, still on record
   addColumns('applications', [['resume_pdf', 'TEXT'], ['resume_shot', 'TEXT']]); // the resume that was sent, and a picture of it
   addColumns('applications', [['skill_suggestions', "TEXT NOT NULL DEFAULT '[]'"]]); // the posting's skills not on their resume, to verify
+  addColumns('applications', [['resume_locked', 'INTEGER NOT NULL DEFAULT 0']]); // they checked this resume: send it as is
 
   // One-time: retry applications that stopped to ask, now that HireMe answers most extra questions itself.
   if (db.prepare('PRAGMA user_version').get().user_version < 1) {

@@ -158,6 +158,11 @@ def kind_and_lock(p, index_on_page, page_no):
     words = t.split()
     items = [x.strip() for x in re.split(r"[,;|•·]", t) if x.strip()]
     is_list = len(items) >= 3 and all(len(x.split()) <= 4 for x in items)
+    # "Frameworks: React, Node.js": a labelled list, however short (the label itself isn't an item)
+    label = LABEL_RE.match(t)
+    if label and not is_list:
+        rest = [x.strip() for x in re.split(r"[,;|•·]", t[label.end():]) if x.strip()]
+        is_list = len(rest) >= 1 and all(len(x.split()) <= 4 for x in rest) and not YEAR_RE.search(t)
     kind = "bullet" if p["bullet"] else "list" if is_list else "para"
     bold = all(ln["flags"] & 16 for ln in p["lines"])
     locked = (

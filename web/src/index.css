@@ -652,3 +652,6 @@ a { color: var(--moss); }
 .skill-picks .chip input { position: absolute; opacity: 0; pointer-events: none; }
 .skill-picks .chip.on { border-color: var(--moss); color: var(--moss-deep); background: color-mix(in srgb, var(--moss) 12%, transparent); font-weight: 700; }
 .skill-picks .chip:focus-within { outline: 2px solid var(--moss); outline-offset: 2px; }
+.live-resume { margin: 4px 0 14px; }
+.live-resume img { display: block; width: 100%; border: 1px solid var(--rule); border-radius: 8px; background: #fff; transition: opacity 0.2s; }
+.live-resume img.stale { opacity: 0.55; }

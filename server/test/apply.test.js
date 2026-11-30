@@ -616,7 +616,11 @@ test('verify my resume: the application waits with the posting’s skills to tic
   const first = addRole(1);
   const dev = client();
   await dev.signIn('verifier@example.com');
-  await dev.req('PUT', '/profile', { ...PROFILE, name: 'Vera Verifier', phone: '916-555-0144', work_authorized: 'yes', needs_sponsorship: 'no', us_citizen: 'yes', verify_resume: true });
+  await dev.req('PUT', '/profile', {
+    ...PROFILE, name: 'Vera Verifier', phone: '916-555-0144', work_authorized: 'yes', needs_sponsorship: 'no', us_citizen: 'yes', verify_resume: true,
+    headline: 'Senior full-stack engineer who builds and maintains public websites used by millions of Californians every year',
+    experience: `${PROFILE.experience}\n• Led the move of the public site to a component library shared across several teams and products`,
+  });
   assert.equal((await dev.req('GET', '/profile')).body.verify_resume, true);
   await dev.req('POST', `/deck/${first}`, { liked: true });
   await applier.tick();
@@ -624,14 +628,27 @@ test('verify my resume: the application waits with the posting’s skills to tic
   assert.equal(a.state, 'review', `${a.state}: ${a.error}`);
   assert.deepEqual([...a.skill_suggestions].sort(), ['AWS', 'Postgres', 'TypeScript']);
 
+  // Ticking redraws the resume with the skill on it; nothing ticked is the resume as it is.
+  const pv = await dev.req('POST', `/applications/${a.id}/resume-preview`, { skills: ['TypeScript'] });
+  assert.equal(pv.status, 200, JSON.stringify(pv.body));
+  assert.match(String(pv.body.image), /^data:image\/jpeg;base64,/);
+  assert.deepEqual(pv.body.placed, ['TypeScript'], JSON.stringify(pv.body.placed));
+  assert.deepEqual((await dev.req('POST', `/applications/${a.id}/resume-preview`, { skills: ['Kubernetes'] })).body.placed, [], 'only the posting’s skills');
+  const { extractUnits } = await import('../src/apply/pdf-tailor.js');
+  const resumeFile = path.join(applier.shotsDir, `${a.id}-resume.pdf`);
+  assert.doesNotMatch((await extractUnits(resumeFile)).text, /TypeScript/);
+
   const sent = await dev.req('POST', `/applications/${a.id}/send`, { skills: ['TypeScript', 'Kubernetes'], declined: ['Postgres', 'AWS'] });
   assert.equal(sent.status, 200);
+  const approved = readFileSync(resumeFile);
+  assert.match((await extractUnits(resumeFile)).text, /TypeScript/, 'the resume they looked at is the one kept');
   const prof = (await dev.req('GET', '/profile')).body;
   assert.match(prof.skills, /TypeScript/, 'a ticked skill is theirs now');
   assert.doesNotMatch(prof.skills, /Kubernetes/, 'only skills the posting offered can be added this way');
   await applier.tick();
   a = (await dev.req('GET', '/applications')).body.find((x) => x.role_id === first);
   assert.equal(a.state, 'submitted', `${a.state}: ${a.error}`);
+  assert.ok(readFileSync(resumeFile).equals(approved), 'sent word for word, not rewritten again');
 
   const second = addRole(2);
   await dev.req('POST', `/deck/${second}`, { liked: true });

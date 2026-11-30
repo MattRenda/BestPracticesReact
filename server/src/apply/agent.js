@@ -6,12 +6,13 @@
 // answers (work authorization, sponsorship, salary, start date, demographics…). Those come back to the
 // developer as "needs you", and their answers are saved so the next form that asks gets them automatically.
 import { languageOf, LANGUAGE_NAMES } from '../lang.js';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkModel, coverNote, draftAnswer, FACTUAL, pickCaptchaTiles, structureResume, tailorResume, tailorUnits } from './ai.js';
-import { checkUnitRewrite, hasJobLines, letterHtml, profileResume, resumeHeader, resumeHtml, structuredProblem } from './resume.js';
+import { addSkillsToUnits, checkUnitRewrite, hasJobLines, letterHtml, profileResume, resumeHeader, resumeHtml, structuredProblem } from './resume.js';
 import { applyRewrites, extractUnits, previewPdf } from './pdf-tailor.js';
 import { autoAnswer } from './answers.js';
 import { regionLimit, livesInRegion, regionName } from '../regions.js';
@@ -162,6 +163,8 @@ export function createApplier(
   const shotsDir = path.join(dataDir, 'shots');
   mkdirSync(resumesDir, { recursive: true });
   mkdirSync(shotsDir, { recursive: true });
+  const draftsDir = path.join(shotsDir, 'drafts'); // the check screen's resume with ticked skills (see resumeWithSkills)
+  mkdirSync(draftsDir, { recursive: true });
 
   let browser = null;
   let idleTimer = null;
@@ -246,6 +249,7 @@ export function createApplier(
    * PDF they uploaded, else one built from the profile. `tailored` says which.
    */
   async function resumeFor(p, job = null) {
+    if (p.approvedResume) return p.approvedResume; // the one they checked and sent: word for word
     if (p.resume_file) {
       const own = path.join(resumesDir, p.resume_file);
       let buffer;
@@ -297,6 +301,58 @@ export function createApplier(
       rmSync(tmp, { recursive: true, force: true });
     }
   }
+  /**
+   * The resume waiting on the check screen with the posting's skills they ticked added to its skills lines, as
+   * files: { pdf, jpg, placed: [skills], left: [skills with no room on the page] }. Kept in shots/drafts per skill
+   * set, so ticking back and forth is instant. Ticking nothing gives the resume as it is.
+   */
+  async function resumeWithSkills(app, skills) {
+    if (!app.resume_pdf) return null;
+    const src = path.join(shotsDir, app.resume_pdf);
+    const base = { pdf: src, jpg: app.resume_shot ? path.join(shotsDir, app.resume_shot) : null, placed: [], left: [] };
+    const wanted = [...new Set(skills.map(String))].sort();
+    if (!wanted.length) return base;
+    const key = createHash('sha1').update(`${app.resume_pdf}|${statKey(src)}|${wanted.join('|')}`).digest('hex').slice(0, 12);
+    const pdf = path.join(draftsDir, `${app.id}-${key}.pdf`);
+    const jpg = path.join(draftsDir, `${app.id}-${key}.jpg`);
+    const meta = path.join(draftsDir, `${app.id}-${key}.json`);
+    if (existsSync(meta)) return { pdf: existsSync(pdf) ? pdf : src, jpg: existsSync(jpg) ? jpg : base.jpg, ...JSON.parse(readFileSync(meta, 'utf8')) };
+    const { units } = await extractUnits(src);
+    const { rewrites, placed, left } = addSkillsToUnits(units, wanted);
+    let done = { placed: [], left: [...left] };
+    if (Object.keys(rewrites).length) {
+      const { applied = [] } = await applyRewrites(src, pdf, rewrites);
+      for (const [id, list] of Object.entries(placed)) (applied.includes(id) ? done.placed : done.left).push(...list);
+      if (done.placed.length) await previewPdf(pdf, jpg).catch((e) => log.warn?.(`resume picture failed: ${e.message}`));
+      else rmSync(pdf, { force: true });
+    }
+    writeFileSync(meta, JSON.stringify(done));
+    return { pdf: done.placed.length ? pdf : src, jpg: done.placed.length && existsSync(jpg) ? jpg : base.jpg, ...done };
+  }
+  const statKey = (f) => {
+    try {
+      const st = statSync(f);
+      return `${st.size}-${st.mtimeMs}`;
+    } catch {
+      return '';
+    }
+  };
+  /** They tapped Send: the resume they were looking at (with their ticked skills) is the one that goes. */
+  async function approveResume(app, skills) {
+    if (!app.resume_pdf) return;
+    try {
+      const r = await resumeWithSkills(app, skills);
+      if (r && r.pdf !== path.join(shotsDir, app.resume_pdf)) {
+        copyFileSync(r.pdf, path.join(shotsDir, app.resume_pdf));
+        if (r.jpg && app.resume_shot) copyFileSync(r.jpg, path.join(shotsDir, app.resume_shot));
+      }
+      db.prepare('UPDATE applications SET resume_locked = 1 WHERE id = ?').run(app.id);
+    } catch (e) {
+      log.warn?.(`keeping the checked resume failed: ${e.message}`); // it's tailored again on the resend
+    }
+    for (const f of readdirSync(draftsDir)) if (f.startsWith(`${app.id}-`)) rmSync(path.join(draftsDir, f), { force: true });
+  }
+
   /** A picture of a PDF's first page, or null. */
   async function pdfPicture(pdfPath) {
     const tmp = mkdtempSync(path.join(tmpdir(), 'hireme-shot-'));
@@ -1032,6 +1088,21 @@ export function createApplier(
     if (!role || role.status !== 'open') return { state: 'failed', error: 'This role was taken down' };
     if (!profile) return { state: 'failed', error: 'Profile not found' };
     if (profile.verify_resume) profile.review_first = 1; // verifying the resume means waiting for their OK, like a review
+    // Sending one they checked: the resume they saw on the check screen, not a fresh rewrite.
+    if (app.approved && app.resume_locked && app.resume_pdf) {
+      try {
+        const pic = app.resume_shot && path.join(shotsDir, app.resume_shot);
+        profile.approvedResume = {
+          name: profile.resume_name || `${fileBase(profile)}_Resume.pdf`,
+          type: 'application/pdf',
+          buffer: readFileSync(path.join(shotsDir, app.resume_pdf)),
+          preview: pic && existsSync(pic) ? readFileSync(pic) : null,
+          tailored: true,
+        };
+      } catch {
+        /* gone: build it again */
+      }
+    }
     const job = { company: startup.name, title: role.title, description: role.description, source: role.source };
     if (role.apply_email) return emailApplication({ app, role, startup, profile, job });
     if (atsApi && secrets && startup.ats_api && !startup.ats_api_error && role.source === 'ats' && String(role.external_id).startsWith(`${startup.ats_api}:`))
@@ -1206,6 +1277,8 @@ export function createApplier(
     tick,
     applyTo,
     resumeFor,
+    resumeWithSkills,
+    approveResume,
     limitFor,
     resumesDir,
     shotsDir,
@@ -1247,8 +1320,11 @@ export function createApplier(
     },
     removeFilesFor(devId, resumeFile) {
       if (resumeFile) rmSync(path.join(resumesDir, resumeFile), { force: true });
-      for (const a of db.prepare('SELECT screenshot, resume_pdf, resume_shot FROM applications WHERE dev_id = ?').all(devId))
+      const drafts = readdirSync(draftsDir);
+      for (const a of db.prepare('SELECT id, screenshot, resume_pdf, resume_shot FROM applications WHERE dev_id = ?').all(devId)) {
         for (const f of [a.screenshot, a.resume_pdf, a.resume_shot]) if (f) rmSync(path.join(shotsDir, f), { force: true });
+        for (const f of drafts) if (f.startsWith(`${a.id}-`)) rmSync(path.join(draftsDir, f), { force: true });
+      }
     },
     async stop() {
       stopped = true;

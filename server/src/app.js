@@ -769,7 +769,28 @@ export function createApp(
   });
 
   /** "Review before sending": the developer checked it (and maybe edited answers); send it for real. */
-  app.post('/api/applications/:id/send', requireRole('dev'), (req, res) => {
+  /**
+   * The check screen's resume with the posting's skills they've ticked so far, as a picture to show while they
+   * tick: { image: data URL | null, placed, left } ("left": no room for these on the page).
+   */
+  app.post('/api/applications/:id/resume-preview', requireRole('dev'), async (req, res) => {
+    const a = ownApplication(req, res);
+    if (!a) return;
+    if (a.state !== 'review') return res.status(409).json({ error: 'That application isn’t waiting for review' });
+    const offered = parse(a.skill_suggestions, []);
+    const skills = (Array.isArray(req.body?.skills) ? req.body.skills : []).map(String).filter((x) => offered.includes(x));
+    try {
+      const r = await applier.resumeWithSkills(a, skills);
+      if (!r) return res.status(404).json({ error: 'No resume saved for this application' });
+      const image = r.jpg && existsSync(r.jpg) ? `data:image/jpeg;base64,${readFileSync(r.jpg).toString('base64')}` : null;
+      res.json({ image, placed: r.placed, left: r.left });
+    } catch (e) {
+      req.log?.warn?.(`resume preview failed: ${e.message}`);
+      res.status(500).json({ error: 'Couldn’t update the resume picture' });
+    }
+  });
+
+  app.post('/api/applications/:id/send', requireRole('dev'), async (req, res) => {
     const a = ownApplication(req, res);
     if (!a) return;
     if (a.state !== 'review') return res.status(409).json({ error: 'That application isn’t waiting for review' });
@@ -786,6 +807,7 @@ export function createApp(
       const no = [...new Set([...parse(p?.declined_skills, []), ...declined])];
       db.prepare('UPDATE dev_profiles SET skills = ?, declined_skills = ? WHERE user_id = ?').run(skills, JSON.stringify(no), req.user.id);
     }
+    await applier.approveResume(a, confirmed); // what they looked at is what goes
     db.prepare('UPDATE applications SET approved = 1 WHERE id = ?').run(a.id);
     res.json(publicApplication(applier.enqueue(req.user.id, a.role_id)));
   });

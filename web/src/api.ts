@@ -54,6 +54,7 @@ export const api = {
   answerAll: (answers: { question: string; answer: string }[]) => call<{ requeued: number }>('POST', '/applications/answers', { answers }),
   sendApplication: (id: number, answers: { question: string; answer: string }[] = [], skills: string[] = [], declined: string[] = []) =>
     call<Application>('POST', `/applications/${id}/send`, { answers, skills, declined }),
+  resumePreview: (id: number, skills: string[]) => call<{ image: string | null; placed: string[]; left: string[] }>('POST', `/applications/${id}/resume-preview`, { skills }),
   selfApplied: (id: number) => call<void>('POST', `/applications/${id}/self`),
   markSent: (id: number) => call<void>('POST', `/applications/${id}/sent`),
   clearApplications: () => call<{ cleared: number }>('POST', '/applications/clear'),

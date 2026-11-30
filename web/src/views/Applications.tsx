@@ -1,5 +1,5 @@
 import { HumanCheck } from '../components/HumanCheck'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, uploadDocumentFile } from '../api'
 import type { Application, ApplyLimit } from '../types'
 import { Sheet, Toast } from '../components/ui'
@@ -319,6 +319,55 @@ function StateChip({ state }: { state: Application['state'] }) {
   return <span className={`pill ${tone}`}>{STATE_LABEL[state]}</span>
 }
 
+/**
+ * The resume waiting to be sent, redrawn a moment after each skill they tick (the server adds the ticked skills
+ * to the PDF's own skills lines). What's shown is what Send sends.
+ */
+function LiveResume({ app, skills }: { app: Application; skills: string[] }) {
+  const key = [...skills].sort().join('|')
+  const [shown, setShown] = useState<{ key: string; image: string | null; left: string[] }>({ key: '', image: null, left: [] })
+  const [error, setError] = useState('')
+  const latest = useRef(key)
+  useEffect(() => {
+    latest.current = key
+    if (!key) return
+    const t = setTimeout(() => {
+      api
+        .resumePreview(app.id, key.split('|'))
+        .then((r) => {
+          if (latest.current !== key) return // they've ticked again since
+          setShown({ key, image: r.image, left: r.left })
+          setError('')
+        })
+        .catch((e: Error) => latest.current === key && setError(e.message))
+    }, 350)
+    return () => clearTimeout(t)
+  }, [app.id, key])
+  const original = `/api/applications/${app.id}/resume-shot?v=${encodeURIComponent(app.updated_at)}`
+  const fresh = !key || shown.key === key
+  const src = key && shown.key && shown.image ? shown.image : original
+  return (
+    <div className="live-resume">
+      <p className="small muted">
+        {!key ? 'The resume that will go out.' : fresh ? 'The resume that will go out, with the skills you ticked.' : 'Updating the resume…'}
+      </p>
+      {app.has_resume_shot && <img src={src} alt="The resume HireMe will send" className={fresh ? '' : 'stale'} />}
+      {key && fresh && shown.left.length > 0 && (
+        <p className="small muted">
+          {shown.left.join(', ')} didn’t fit on this resume’s skills lines. They still go on your profile for other resumes.
+        </p>
+      )}
+      {error && <p className="small error">{error}</p>}
+      <p className="small">
+        <a href={`/api/applications/${app.id}/resume?v=${encodeURIComponent(app.updated_at)}`} target="_blank" rel="noopener">
+          Open the PDF
+        </a>
+        {key && <span className="muted"> (before your ticks)</span>}
+      </p>
+    </div>
+  )
+}
+
 function ApplicationSheet({ app, onClose, onChanged }: { app: Application | null; onClose: () => void; onChanged: () => void }) {
   const [answers, setAnswers] = useState<Record<string, string>>({})
   const [picked, setPicked] = useState<Set<string>>(new Set())
@@ -425,7 +474,7 @@ function ApplicationSheet({ app, onClose, onChanged }: { app: Application | null
             {(app.skill_suggestions?.length ?? 0) > 0 && (
               <fieldset className="field skill-picks">
                 <legend>Skills from this posting that aren’t on your resume</legend>
-                <p className="small muted">Tick the ones you’ve used. They go on this resume and stay on your profile; the rest won’t be suggested again.</p>
+                <p className="small muted">Tick the ones you’ve used and watch them go onto the resume below. They stay on your profile; the rest won’t be suggested again.</p>
                 <div className="chips">
                   {app.skill_suggestions!.map((k) => (
                     <label key={k} className={`chip${picked.has(k) ? ' on' : ''}`}>
@@ -439,6 +488,7 @@ function ApplicationSheet({ app, onClose, onChanged }: { app: Application | null
                 </button>
               </fieldset>
             )}
+            {app.has_resume && <LiveResume app={app} skills={(app.skill_suggestions ?? []).filter((k) => picked.has(k))} />}
             {app.answers.filter((a) => !resumeNote(a)).map((a) => (
               <label key={a.question} className="field">
                 <span>{a.question}</span>
@@ -468,9 +518,9 @@ function ApplicationSheet({ app, onClose, onChanged }: { app: Application | null
             <img src={`/api/applications/${app.id}/screenshot?v=${encodeURIComponent(app.updated_at)}`} alt="Screenshot of the application form" loading="lazy" />
           </details>
         )}
-        {app.has_resume && (
+        {app.has_resume && app.state !== 'review' && (
           <details className="shot">
-            <summary>The resume HireMe {app.state === 'review' ? 'will send' : 'sent'}</summary>
+            <summary>The resume HireMe sent</summary>
             {app.has_resume_shot && (
               <img src={`/api/applications/${app.id}/resume-shot?v=${encodeURIComponent(app.updated_at)}`} alt="The resume sent with this application" loading="lazy" />
             )}

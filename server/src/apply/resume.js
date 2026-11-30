@@ -246,3 +246,56 @@ export function letterHtml(text) {
     p { margin: 0 0 11pt; }
   </style></head><body>${paras}</body></html>`;
 }
+
+// Which labelled skills line each group belongs on ("Languages: …", "Cloud Services: …").
+const GROUP_LABEL = {
+  Languages: /language/i,
+  Frameworks: /framework|librar/i,
+  Data: /data|database|storage/i,
+  'Cloud & DevOps': /cloud|devops|infra|platform|deploy/i,
+  Testing: /test|qa\b/i,
+  Practices: /sdlc|practice|method|process/i,
+};
+const NOT_SKILLS = /soft|interpersonal|interest|hobb|certif|award|honou?r|spoken/i;
+const GENERAL_LABEL = /skill|technical|tech|tool|stack|competenc|expertise/i;
+
+/**
+ * Puts skills the developer ticked onto their resume's skills lines, in the PDF's own lines (units from
+ * extractUnits): each on the line its group belongs to ("Kafka" on "Data: …"), else a general skills line, else
+ * the longest comma list, and only where the line has room. Returns { rewrites: {unitId: text}, placed: {unitId:
+ * [skills]}, left: [skills with no room] }. Skills already on the resume are skipped.
+ */
+export function addSkillsToUnits(units, skills) {
+  const label = (u) => (u.text.match(/^([A-Za-z][\w &/+-]{0,30}):\s/) || [])[1] || '';
+  // Skills lines: a comma list, or a labelled line even with one item ("Databases: MongoDB")
+  const lists = units.filter((u) => !u.locked && u.kind === 'list' && ((u.text.match(/,/g) || []).length >= 1 || label(u)) && !NOT_SKILLS.test(label(u)));
+  const all = units.map((u) => u.text.toLowerCase()).join('\n');
+  const text = Object.fromEntries(lists.map((u) => [u.id, u.text.replace(/[\s,.;]+$/, '')]));
+  const placed = {};
+  const left = [];
+  const onResume = (s) => new RegExp(`(^|[^a-z0-9+#.])${s.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9+#])`).test(all);
+  for (const raw of skills) {
+    const s = properSkill(raw);
+    if (!s || onResume(s)) continue;
+    const group = SKILL_GROUPS.find(([, re]) => re.test(s))?.[0];
+    const fit = (u) => !u.max_chars || `${text[u.id]}, ${s}`.length <= u.max_chars;
+    const byGroup = group ? lists.filter((u) => GROUP_LABEL[group].test(label(u))) : [];
+    const general = lists.filter((u) => GENERAL_LABEL.test(label(u)) || !label(u));
+    const longest = [...lists].sort((a, b) => (b.text.match(/,/g) || []).length - (a.text.match(/,/g) || []).length);
+    // A skill of a known group never goes on another group's line ("Kafka" isn't a framework).
+    const others = longest.filter((u) => !Object.values(GROUP_LABEL).some((re) => re.test(label(u))));
+    // Then any other tech line: one for tools first, frameworks next, languages last (never a practices line).
+    const tech = group === 'Practices' ? [] : longest.filter((u) => !/sdlc|practice|method|process/i.test(label(u)));
+    const rank = (u) => (/language/i.test(label(u)) ? 2 : /framework|librar/i.test(label(u)) ? 1 : 0);
+    const loose = [...tech].sort((a, b) => rank(a) - rank(b));
+    const u = [...byGroup, ...general, ...others, ...loose].find(fit);
+    if (!u) {
+      left.push(s);
+      continue;
+    }
+    text[u.id] = `${text[u.id]}, ${s}`;
+    (placed[u.id] ||= []).push(s);
+  }
+  const rewrites = Object.fromEntries(Object.keys(placed).map((id) => [id, text[id]]));
+  return { rewrites, placed, left };
+}
