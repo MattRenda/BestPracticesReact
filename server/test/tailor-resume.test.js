@@ -57,11 +57,11 @@ test('tailorResume uses the model’s version when it passes, and the original w
   srv.close();
 });
 
-import { checkUnitRewrite, prettyPhone, properSkill, resumeHtml } from '../src/apply/resume.js';
+import { checkUnitRewrite, hasJobLines, prettyPhone, properSkill, resumeHeader, resumeHtml, structuredOk } from '../src/apply/resume.js';
 import { tailorUnits } from '../src/apply/ai.js';
 import { applyRewrites, extractUnits, imageKind, pdfFromImage } from '../src/apply/pdf-tailor.js';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -219,13 +219,79 @@ Senior developer.
 ## Experience
 ### Lead React Engineer — CA Dept of Technology (3/4/2020 - 7/14/2022)
 - Technical lead, running weekly Q/A meetings.
+### Startup Lead — Fizld (8+ years)
 ## Education
 ### Bachelor of Science in Computer Science — California State University, Sacramento
 ## Skills
 React, Express, JavaScript, AWS, Jest, Agile, Godot`);
+  assert.match(html, /<b>Fizld<\/b> - Startup Lead<\/span><span class="when">8\+ years<\/span>/, 'a length counts as dates');
   assert.match(html, /<div class="name">Matthew J Renda<\/div><div class="contact">Sacramento CA<\/div><div class="contact">\(916\) 835-4633<\/div>/);
   assert.doesNotMatch(html, /<h2>Summary<\/h2>/, 'the summary has no heading');
   assert.match(html, /<b>CA Dept of Technology<\/b> - Lead React Engineer<\/span><span class="when">3\/4\/2020 - 7\/14\/2022<\/span>/);
   assert.match(html, /<b>Bachelor of Science in Computer Science<\/b><\/div><div>California State University, Sacramento<\/div>/);
   assert.match(html, /<b>Languages<\/b>: JavaScript<\/div><div><b>Frameworks<\/b>: React, Express<\/div><div><b>Cloud &amp; DevOps<\/b>: AWS<\/div><div><b>Testing<\/b>: Jest<\/div><div><b>Practices<\/b>: Agile<\/div><div><b>Other<\/b>: Godot/);
+});
+
+const thin = {
+  name: 'Matthew Renda', email: 'm@example.com', phone: '9168354633', location: 'Roseville, CA', links: {},
+  headline: 'Software engineer · React, TypeScript, JavaScript',
+  bio: "Been developing for 10+ years, bachelor's in computer science, love creating and finding new ways to ship beautiful work in a streamlined fashion",
+  experience: 'Working for the state of California for over 8 years as a lead software engineer, led a private sector startup called fizld for website building before that',
+  skills: 'react, typescript, javascript, next.js, node.js, css',
+};
+const organized = `## Summary
+Software engineer working in React, TypeScript and JavaScript, developing for 10+ years. Loves creating and finding new ways to ship beautiful work in a streamlined fashion.
+## Experience
+### Lead Software Engineer — State of California (8+ years)
+- Lead software engineer for the State of California for over 8 years.
+### Startup Lead — Fizld
+- Led Fizld, a private sector startup for website building.
+## Education
+### Bachelor's in Computer Science`;
+
+test('a thin profile organized into a resume must only use what they wrote', () => {
+  const source = [thin.headline, thin.bio, thin.experience].join('\n');
+  const md = `${resumeHeader(thin, thin.email).join('\n')}\n${organized}\n## Skills\nReact, TypeScript, JavaScript, Next.js, Node.js, CSS`;
+  assert.equal(hasJobLines(thin.experience), false);
+  assert.equal(hasJobLines('Lead Engineer — Acme (2019 – present)\n• Built things'), true);
+  assert.ok(structuredOk(source, md, thin.skills));
+  const bad = {
+    'a duty they never wrote': md.replace('- Led Fizld, a private sector startup for website building.', '- Mentored junior developers and managed a team of engineers.'),
+    'an employer': md.replace('State of California (8+ years)', 'Google (8+ years)'),
+    'a title': md.replace('### Startup Lead — Fizld', '### Founder and CEO — Fizld'),
+    'a number': md.replace('(8+ years)', '(12+ years)'),
+    'a technology': md.replace('in React, TypeScript', 'in React, Kubernetes, TypeScript'),
+    'a school': md.replace("Bachelor's in Computer Science", "Bachelor's in Computer Science — Stanford University"),
+    'a skill': md.replace('Node.js, CSS', 'Node.js, CSS, Python'),
+  };
+  for (const [what, v] of Object.entries(bad)) assert.equal(structuredOk(source, v, thin.skills), false, what);
+});
+
+test('the built-in resume for a thin profile is organized by the AI when it passes the check, and done once', { timeout: 90_000 }, async (t) => {
+  const chrome = process.env.CHROME_PATH || ['/usr/bin/google-chrome', '/opt/google/chrome/chrome'].find((f) => existsSync(f));
+  if (!chrome) return t.skip('no browser to render the PDF');
+  const { openDb } = await import('../src/db.js');
+  const { createApplier } = await import('../src/apply/agent.js');
+  let calls = 0;
+  let reply = organized;
+  const srv = createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      calls++;
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ message: { role: 'assistant', content: reply } }));
+    });
+  });
+  await new Promise((r) => srv.listen(0, r));
+  const applier = createApplier(openDb(':memory:'), { dataDir: mkdtempSync(path.join(tmpdir(), 'hireme-thin-')), autoStart: false, env: { OLLAMA_URL: `http://127.0.0.1:${srv.address().port}`, CHROME_PATH: chrome }, log: { info() {}, warn() {}, error() {} } });
+  const r = await applier.resumeFor({ ...thin, user_id: 1 });
+  assert.ok(r.buffer.length > 1000);
+  assert.equal(calls, 1);
+  await applier.resumeFor({ ...thin, user_id: 1 });
+  assert.equal(calls, 1, 'organized once per profile, not on every application');
+  reply = organized.replace('Startup Lead — Fizld', 'Founder and CEO — Fizld');
+  await applier.resumeFor({ ...thin, user_id: 2 });
+  assert.equal(calls, 2);
+  await applier.stop();
+  srv.close();
 });

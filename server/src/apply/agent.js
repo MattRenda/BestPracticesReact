@@ -10,8 +10,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkModel, coverNote, draftAnswer, FACTUAL, pickCaptchaTiles, tailorResume, tailorUnits } from './ai.js';
-import { checkUnitRewrite, letterHtml, profileResume, resumeHtml } from './resume.js';
+import { checkModel, coverNote, draftAnswer, FACTUAL, pickCaptchaTiles, structureResume, tailorResume, tailorUnits } from './ai.js';
+import { checkUnitRewrite, hasJobLines, letterHtml, profileResume, resumeHeader, resumeHtml, structuredOk } from './resume.js';
 import { applyRewrites, extractUnits, previewPdf } from './pdf-tailor.js';
 import { autoAnswer } from './answers.js';
 import { regionLimit, livesInRegion, regionName } from '../regions.js';
@@ -262,11 +262,12 @@ export function createApplier(
         return { name, type: 'application/pdf', buffer, preview: await pdfPicture(own) };
       }
     }
+    const base = await builtResume(p);
     if (job && p.tailor_resume !== 0) {
-      const { md, tailored } = await tailorResume(env, profileResume(p, p.email), job);
+      const { md, tailored } = await tailorResume(env, base, job);
       if (tailored) return withPreview({ name: `${fileBase(p)}_Resume.pdf`, type: 'application/pdf', buffer: await renderPdf(resumeHtml(md)), tailored: true }, resumeHtml(md));
     }
-    const html = resumeHtml(profileResume(p, p.email));
+    const html = resumeHtml(base);
     return withPreview({ name: `${fileBase(p)}_Resume.pdf`, type: 'application/pdf', buffer: await renderPdf(html) }, html);
   }
   /**
@@ -308,6 +309,27 @@ export function createApplier(
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
+  }
+  /**
+   * The resume HireMe builds from a profile. When Experience is written as sentences rather than jobs, the AI
+   * organizes it into jobs, bullets and education from the developer's own words (checked by structuredOk;
+   * otherwise the profile as written). Kept per profile text, so it's done once, not on every application.
+   */
+  const structured = new Map();
+  async function builtResume(p) {
+    const plain = profileResume(p, p.email);
+    if (!p.experience || hasJobLines(p.experience)) return plain;
+    const key = JSON.stringify([p.user_id, p.name, p.headline, p.bio, p.experience, p.skills, p.years]);
+    if (!structured.has(key)) {
+      const body = await structureResume(env, p);
+      const source = [p.headline, p.bio, p.experience, p.years != null ? `${p.years} years` : ''].join('\n');
+      const header = resumeHeader(p, p.email);
+      const skills = p.skills ? `\n## Skills\n${plain.split('\n## Skills\n')[1] || ''}` : '';
+      const md = body ? `${header.join('\n')}\n${body}${skills}` : '';
+      structured.set(key, md && structuredOk(source, md, p.skills) ? md : plain);
+      if (md && structured.get(key) === plain) log.info?.('[resume] organizing the profile into a resume didn’t pass the check; using it as written');
+    }
+    return structured.get(key);
   }
   /** A picture of a resume HireMe built (page width, full length), so the developer can see what went out. */
   async function withPreview(file, html) {

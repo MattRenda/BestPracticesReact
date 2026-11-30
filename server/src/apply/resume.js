@@ -45,6 +45,54 @@ export function profileResume(p, email) {
   return out.join('\n');
 }
 
+const STOP = new Set('a an and the of for to in on at by with from as or but is are was were be been being i my me our we it its this that these those over into than then so such also about'.split(' '));
+const contentWords = (t) => (String(t).toLowerCase().match(/[a-z][a-z0-9+#.']*/g) || []).map((w) => w.replace(/'s$/, '').replace(/[.']+$/, '')).filter((w) => w.length > 2 && !STOP.has(w));
+const stem = (w) => w.replace(/(ing|ed|es|s)$/, '');
+/** True when the profile has jobs written as job lines ("Title — Company (dates)"), not just sentences. */
+export const hasJobLines = (experience) => String(experience || '').split('\n').some((l) => looksLikeHeading(l.trim()) && !/^education$/i.test(l.trim()));
+
+/**
+ * Checks a resume the AI organized from a thin profile (see structureResume) against what the developer wrote:
+ * every number and known technology, nearly every word of each job/school line and most words of each bullet
+ * and the summary come from their profile, no name appears that they didn't write, and the skills are theirs.
+ * The header (first two lines) is HireMe's own and isn't checked.
+ */
+export function structuredOk(source, md, skills = '') {
+  const lines = String(md).split('\n').slice(2).map((l) => l.trim()).filter(Boolean);
+  if (!lines.some((l) => l.startsWith('### ')) || !lines.some((l) => /^## experience$/i.test(l))) return false;
+  const body = lines.join('\n');
+  const src = `${source}\n${skills}`;
+  const known = digitsIn(src);
+  if ([...digitsIn(body)].some((d) => !known.has(d))) return false;
+  const tech = new Set(extractSkills(src, 999));
+  if (extractSkills(body, 999).some((t) => !tech.has(t))) return false;
+  const srcWords = new Set(contentWords(src).map(stem));
+  const share = (t) => {
+    const w = contentWords(t);
+    return w.length ? w.filter((x) => srcWords.has(stem(x))).length / w.length : 1;
+  };
+  // A capitalized word mid-sentence is a name (an employer, a product): it has to be one they wrote.
+  const srcLower = src.toLowerCase();
+  const namesOk = (t) => (t.match(/(?<=[a-z,;:)]\s+|—\s+|-\s+)[A-Z][A-Za-z0-9&.]+/g) || []).every((n) => srcLower.includes(n.toLowerCase()));
+  let section = '';
+  for (const l of lines) {
+    if (l.startsWith('## ')) {
+      section = l.slice(3).toLowerCase();
+      continue;
+    }
+    if (section === 'skills') {
+      const mine = new Set(String(skills).split(/[,;]/).map((x) => properSkill(x).toLowerCase()).filter(Boolean));
+      const theirs = l.split(/\s*,\s*/).map((x) => x.toLowerCase()).filter(Boolean);
+      if (theirs.length !== mine.size || theirs.some((x) => !mine.has(x))) return false;
+      continue;
+    }
+    const t = l.replace(/^(### |- )/, '');
+    if (!namesOk(t)) return false;
+    if (share(t) < (l.startsWith('### ') ? 0.75 : 0.6)) return false;
+  }
+  return true;
+}
+
 const digitsIn = (t) => new Set(String(t).match(/\d+/g) || []);
 const listItems = (t) =>
   String(t)
@@ -92,7 +140,7 @@ function skillGroups(list) {
   return [...SKILL_GROUPS.map(([g]) => g), 'Other'].filter((g) => groups.has(g)).map((g) => [g, groups.get(g)]);
 }
 
-const DATES = /\s*\(([^()]*\b(?:19|20)\d{2}\b[^()]*|[^()]*(?:present|current)[^()]*)\)\s*$/i;
+const DATES = /\s*\(([^()]*\b(?:19|20)\d{2}\b[^()]*|[^()]*(?:present|current)[^()]*|\s*\d+\+?\s*(?:years?|yrs?|months?|mos?)\s*)\)\s*$/i;
 /** "Title — Company (2019 – present)" → { title, org, when }; a line without " — " is all title. */
 function splitHeading(t) {
   const when = t.match(DATES)?.[1] || '';

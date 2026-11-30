@@ -291,6 +291,45 @@ export async function tailorUnits(env, units, job) {
   }
 }
 
+const STRUCTURE_RULES = `You turn what a developer wrote about themselves into a resume, without adding anything.
+Write this light markdown, nothing else:
+## Summary, then 2-3 sentences.
+## Experience, then for each job they mention: "### Title — Employer (dates)" and 1-3 "- " bullets.
+## Education, then "### Degree — School (year)", only if they mention a degree or school.
+- Use only what they wrote. Every job, employer, title, date, degree, number and skill must come from their words.
+  Titles and employers in their words ("lead software engineer" → "Lead Software Engineer"). If they give a length
+  ("over 8 years") instead of dates, put that in the parentheses ("8+ years"); if they give neither, leave them out.
+- Bullets restate what they said about that job, in plain resume style. Never add duties, results, team sizes,
+  products or tools they didn't write, and don't tie a skill to a job unless they did.
+- Don't write a name, contact details or a skills section (HireMe adds those). No preamble, no notes, no fences.`;
+
+/**
+ * A thin profile (Experience written as sentences) organized into a resume body: Summary, Experience with job
+ * lines and bullets, Education. '' when no model is set up or the call fails. Not yet checked: see structuredOk.
+ */
+export async function structureResume(env, profile) {
+  if (!aiEnabled(env)) return '';
+  const wrote = [
+    profile.headline && `Headline: ${profile.headline}`,
+    profile.bio && `About: ${profile.bio}`,
+    profile.years != null && `Years of experience: ${profile.years}`,
+    profile.experience && `Experience: ${profile.experience}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+  try {
+    return (await callModel(env, STRUCTURE_RULES, `What they wrote:\n${wrote.slice(0, 8000)}\n\nThe resume:`, 1200))
+      .replace(/^```\w*\n?|\n?```$/g, '')
+      .split('\n')
+      .filter((l) => !/^# /.test(l) && !/^## skills/i.test(l))
+      .join('\n')
+      .trim();
+  } catch (e) {
+    logModelError(e);
+    return '';
+  }
+}
+
 /**
  * The developer's own short answer to an open question, written up into 2-4 sentences in their voice: their
  * meaning and facts, plus only what the profile backs up. Facts, yes/no answers and answers that are already
