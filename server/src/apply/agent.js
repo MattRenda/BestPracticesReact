@@ -565,22 +565,48 @@ export function createApplier(
     if (combo.want && (await pickCombo(frame, input, combo.want))) return true;
     if (!ask) return false;
     // Nothing matched what HireMe would say: open it, read the choices it offers, and pick one of those.
+    const options = frame.locator('[role="option"]').filter({ visible: true });
+    const read = async () => (await options.allInnerTexts().catch(() => [])).map((t) => t.trim()).filter(Boolean);
+    const settle = async (ms) => {
+      for (let waited = 0; waited < ms && !(await options.count().catch(() => 0)); waited += 250) await sleep(250);
+    };
     try {
       await input.click({ timeout: 3000 });
       await input.fill('').catch(() => {});
-      const options = frame.locator('[role="option"]').filter({ visible: true });
-      for (let waited = 0; waited < 3000 && !(await options.count()); waited += 250) await sleep(250);
-      const texts = (await options.allInnerTexts().catch(() => [])).map((t) => t.trim()).filter(Boolean).slice(0, 60);
-      if (!texts.length) {
-        await input.press('Escape').catch(() => {});
-        return false;
+      await settle(1500);
+      const seen = new Set(await read());
+      if (!seen.size) {
+        await input.press('ArrowDown').catch(() => {}); // many lists open on the down arrow
+        await settle(1000);
+        for (const t of await read()) seen.add(t);
       }
-      const want = await ask(combo.question, texts);
-      const i = want ? texts.indexOf(want) : -1;
-      if (i >= 0) {
-        await options.nth(i).click({ timeout: 3000 });
-        return true;
+      if (!seen.size) {
+        // A "Start typing…" box lists nothing until you type: type a few common letters and gather what each shows.
+        for (const probe of ['e', 'a', 'o', 'i', 'r', 'n', 't']) {
+          await input.fill('').catch(() => {});
+          await input.pressSequentially(probe, { delay: 20 });
+          await settle(1200);
+          for (const t of await read()) seen.add(t);
+          if (seen.size >= 40) break;
+        }
       }
+      const texts = [...seen].slice(0, 60);
+      const want = texts.length ? await ask(combo.question, texts) : '';
+      if (want && texts.includes(want)) {
+        // Bring that choice up (type it, for a type-ahead) and click exactly it
+        let exact = options.filter({ hasText: new RegExp(`^\\s*${escRe(want)}\\s*$`, 'i') }).first();
+        if (!(await exact.count())) {
+          await input.fill('').catch(() => {});
+          await input.pressSequentially(want.slice(0, 30), { delay: 20 });
+          await settle(2000);
+          exact = options.filter({ hasText: new RegExp(`^\\s*${escRe(want)}\\s*$`, 'i') }).first();
+        }
+        if (await exact.count()) {
+          await exact.click({ timeout: 3000 });
+          return true;
+        }
+      }
+      await input.fill('').catch(() => {});
       await input.press('Escape').catch(() => {});
     } catch {
       /* fall through */

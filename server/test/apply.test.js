@@ -25,6 +25,7 @@ before(async () => {
   s.get('/job', (_req, res) => res.sendFile(path.join(here, 'fixtures/apply.html')));
   s.get('/ashby', (_req, res) => res.sendFile(path.join(here, 'fixtures/ashby.html')));
   s.get('/gh-attach', (_req, res) => res.sendFile(path.join(here, 'fixtures/greenhouse-attach.html')));
+  s.get('/typeahead', (_req, res) => res.sendFile(path.join(here, 'fixtures/typeahead.html')));
   // A stand-in for a real check: tapping it tells the page it passed (the page then removes it)
   s.get('/recaptcha/api2/anchor', (_req, res) =>
     res.send('<body style="margin:0"><div id="recaptcha-anchor" aria-checked="false" style="height:80px;cursor:pointer" onclick="this.setAttribute(\'aria-checked\', \'true\'); this.textContent = \'✓\'; parent.postMessage(\'hireme-test-solved\', \'*\')">I am not a robot</div></body>'),
@@ -581,4 +582,13 @@ test('a resume can be uploaded as an image: it’s kept as a PDF of the page', a
   const got = await dev.req('GET', '/profile/resume');
   assert.equal(got.status, 200);
   assert.equal((await dev.req('POST', '/profile/resume', { name: 'x.png', data: Buffer.from('\x89PNGnot really an image at all').toString('base64') })).status, 400);
+});
+
+test('a "Start typing…" box that lists nothing until you type still gets answered (How did you hear about…?)', async (t) => {
+  if (!browserOk) return t.skip('no headless browser available');
+  const r = await applier.testRun(`${siteBase}/typeahead`, { company: 'Acme', title: 'Product Engineer' });
+  assert.deepEqual(r.missing, [], `asked: ${r.missing}`);
+  assert.equal(r.state, 'practiced');
+  const a = r.answers.find((x) => /hear about/i.test(x.question));
+  assert.equal(a?.answer, 'Other', 'HireMe isn’t a choice, so the honest pick is Other');
 });

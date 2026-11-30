@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Apply</title>
+<style>
+  .menu { border: 1px solid #ccc; } .menu div { padding: 4px 8px; cursor: pointer; }
+</style></head>
+<body>
+  <h1>Product Engineer</h1>
+  <!-- Like Render's Ashby form: "How did you hear" is a "Start typing…" box whose choices only show once you type -->
+  <form id="f" onsubmit="event.preventDefault()">
+    <div class="field"><label for="name">Name *</label><input id="name" name="name" required></div>
+    <div class="field"><label for="email">Email *</label><input id="email" name="email" type="email" required></div>
+    <div class="field">
+      <label for="src">How did you hear about Acme? *</label>
+      <input id="src" role="combobox" aria-autocomplete="list" aria-required="true" aria-expanded="false" placeholder="Start typing..." autocomplete="off">
+      <input type="hidden" id="src-value" name="source">
+      <div id="menu" class="menu" role="listbox" hidden></div>
+    </div>
+    <button type="submit">Submit application</button>
+  </form>
+  <script>
+    const CHOICES = ['Acme website', 'Hacker News', 'LinkedIn', 'Friend or colleague', 'Podcast', 'Other'];
+    const input = document.getElementById('src');
+    const menu = document.getElementById('menu');
+    const show = () => {
+      const t = input.value.trim().toLowerCase();
+      menu.innerHTML = '';
+      if (!t) { menu.hidden = true; return; } // nothing until you type
+      for (const c of CHOICES.filter((c) => c.toLowerCase().includes(t))) {
+        const d = document.createElement('div');
+        d.setAttribute('role', 'option');
+        d.textContent = c;
+        d.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          input.value = c;
+          document.getElementById('src-value').value = c;
+          menu.hidden = true;
+        });
+        menu.appendChild(d);
+      }
+      menu.hidden = !menu.children.length;
+    };
+    input.addEventListener('input', () => { document.getElementById('src-value').value = ''; show(); });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Escape') menu.hidden = true; });
+  </script>
+</body>
+</html>
