@@ -34,3 +34,14 @@ export const extractUnits = (pdfPath) => run(['extract', pdfPath]);
 export const applyRewrites = (pdfPath, outPath, rewrites) => run(['apply', pdfPath, outPath], rewrites);
 /** A JPEG picture of the first page. */
 export const previewPdf = (pdfPath, jpgPath) => run(['preview', pdfPath, jpgPath]);
+/** A picture of a resume (screenshot or photo) as a one-page PDF: cropped to the page, with a text layer read from it. */
+export const pdfFromImage = (imagePath, pdfPath) => run(['from-image', imagePath, pdfPath], null, { timeoutMs: 90_000 });
+
+/** 'png' | 'jpg' | 'webp' when the bytes are an image we can turn into a resume PDF, else ''. */
+export function imageKind(buf) {
+  if (buf.length < 12) return '';
+  if (buf[0] === 0x89 && buf.subarray(1, 4).toString() === 'PNG') return 'png';
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpg';
+  if (buf.subarray(0, 4).toString() === 'RIFF' && buf.subarray(8, 12).toString() === 'WEBP') return 'webp';
+  return '';
+}

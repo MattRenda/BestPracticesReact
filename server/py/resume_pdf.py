@@ -139,13 +139,21 @@ def capacity(doc, page, p, cache):
     return max(int(len(p["lines"]) * (right - left) / max(avg, 0.1) * 0.95), len(p["text"]))  # the original fits, by definition
 
 
+def image_based(page):
+    """A scan, photo or screenshot with an invisible text layer (OCR): its wording can't be changed in place."""
+    trace = page.get_texttrace()
+    return bool(trace) and sum(1 for t in trace if t["type"] == 3) > len(trace) / 2
+
+
 def extract(path):
     doc = pymupdf.open(path)
     units = []
     cache = {}
     for pno, page in enumerate(doc):
+        frozen = image_based(page)
         for i, p in enumerate(paragraphs(page)):
             kind, locked = kind_and_lock(p, i, pno)
+            locked = locked or frozen
             u = {"id": f"p{pno}-{i}", "page": pno, "kind": kind, "locked": locked, "text": p["text"]}
             if not locked:
                 u["max_chars"] = capacity(doc, page, p, cache)
@@ -238,6 +246,7 @@ def apply(path, out_path, rewrites):
                 continue
             new = clean(rewrites[uid])
             kind, locked = kind_and_lock(p, i, pno)
+            locked = locked or image_based(page)
             if locked:
                 skipped.append({"id": uid, "reason": "locked"})
                 continue
@@ -276,6 +285,62 @@ def apply(path, out_path, rewrites):
     return {"applied": applied, "skipped": skipped}
 
 
+def page_band(img):
+    """The resume page in a phone screenshot or photo: the longest run of rows that are mostly pure white,
+    which drops the status bar, toolbars and buttons around it. The whole image when there's no clear page."""
+    g = img.convert("L")
+    w, h = g.size
+    px = g.load()
+    step = max(1, w // 300)
+    white = [sum(1 for x in range(0, w, step) if px[x, y] >= 248) / len(range(0, w, step)) for y in range(h)]
+    best, start, gap = (0, 0), None, 0
+    for y, f in enumerate(white + [0]):
+        if f > 0.5:
+            if start is None:
+                start = y
+            gap = 0
+        elif start is not None:
+            gap += 1
+            if gap > 12 or y == h:
+                end = y - gap + 1
+                if end - start > best[1] - best[0]:
+                    best = (start, end)
+                start, gap = None, 0
+    top, bottom = best
+    if bottom - top < h * 0.35:
+        return img
+    # Trim to where the page's own content starts and ends: dark pixels in the middle of the width, so a close
+    # button or scroll bar at the edges of a screenshot doesn't count
+    lo, hi = int(w * 0.12), int(w * 0.85)
+    rows = [y for y in range(top, bottom) if any(px[x, y] < 160 for x in range(lo, hi, step))]
+    if rows:
+        top, bottom = max(top, rows[0] - 40), min(bottom, rows[-1] + 40)
+    return img.crop((0, top, w, bottom))
+
+
+def from_image(path, out_path):
+    """An image of a resume (screenshot, photo) as a one-page PDF: the same picture, cropped to the page, with an
+    invisible text layer read from it by Tesseract, so job forms take it and applicant systems can read it."""
+    import os
+    import subprocess
+    import tempfile
+
+    from PIL import Image, ImageOps
+
+    img = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
+    img = page_band(img)
+    if img.width < 2000:  # Tesseract reads best at about 300 dpi; a phone screenshot is nearer 100
+        img = img.resize((2000, round(img.height * 2000 / img.width)), Image.LANCZOS)
+    dpi = round(img.width / 8.5)  # a page about as wide as Letter
+    with tempfile.TemporaryDirectory() as tmp:
+        src = os.path.join(tmp, "page.jpg")
+        img.save(src, quality=85, dpi=(dpi, dpi))
+        subprocess.run(["tesseract", src, os.path.join(tmp, "out"), "-l", "eng", "--dpi", str(dpi), "pdf"], check=True, capture_output=True, timeout=80)
+        with open(os.path.join(tmp, "out.pdf"), "rb") as f, open(out_path, "wb") as o:
+            o.write(f.read())
+    return {"ok": True, "width": img.width, "height": img.height}
+
+
 def preview(path, out_path):
     doc = pymupdf.open(path)
     pix = doc[0].get_pixmap(dpi=96)
@@ -289,6 +354,8 @@ if __name__ == "__main__":
         res = extract(sys.argv[2])
     elif cmd == "apply":
         res = apply(sys.argv[2], sys.argv[3], json.load(sys.stdin))
+    elif cmd == "from-image":
+        res = from_image(sys.argv[2], sys.argv[3])
     elif cmd == "preview":
         res = preview(sys.argv[2], sys.argv[3])
     else:

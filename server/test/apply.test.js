@@ -3,7 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
-import { mkdtempSync, existsSync } from 'node:fs';
+import { mkdtempSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -562,4 +562,23 @@ test('a resume HireMe builds (no PDF uploaded) is kept with the application, wit
   assert.equal(a.has_resume_shot, true);
   assert.equal((await dev.req('GET', `/applications/${a.id}/resume`)).status, 200);
   assert.equal((await dev.req('GET', `/applications/${a.id}/resume-shot`)).status, 200);
+});
+
+test('a resume can be uploaded as an image: it’s kept as a PDF of the page', async (t) => {
+  const { execFileSync } = await import('node:child_process');
+  try {
+    execFileSync('tesseract', ['--version']);
+    execFileSync('python3', ['-c', 'import pymupdf, PIL']);
+  } catch {
+    return t.skip('PyMuPDF, Pillow or Tesseract not installed');
+  }
+  const dev = client();
+  await dev.signIn('screenshot@example.com');
+  const img = readFileSync(path.join(here, 'fixtures/resume-screenshot.jpg'));
+  const r = await dev.req('POST', '/profile/resume', { name: 'Screenshot_2026.jpg', data: img.toString('base64') });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.resume_name, 'Screenshot_2026.pdf');
+  const got = await dev.req('GET', '/profile/resume');
+  assert.equal(got.status, 200);
+  assert.equal((await dev.req('POST', '/profile/resume', { name: 'x.png', data: Buffer.from('\x89PNGnot really an image at all').toString('base64') })).status, 400);
 });

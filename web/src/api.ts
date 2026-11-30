@@ -100,10 +100,10 @@ export const api = {
   runImport: () => call<{ running: boolean; already: boolean }>('POST', '/admin/import'),
 }
 
-/** Reads a PDF the person picked and uploads it as their resume. */
-/** Uploads a resume PDF. With `parse`, the response also suggests profile fields read from it. */
+/** Uploads a resume: a PDF, or an image of one (the server makes it a PDF). With `parse`, the response also suggests profile fields read from it. */
 export async function uploadResumeFile(file: File, parse = false) {
-  if (file.size > 4 * 1024 * 1024) throw new ApiError('That PDF is over 4 MB', 400, {})
+  const image = /^image\//.test(file.type) || /\.(png|jpe?g|webp)$/i.test(file.name)
+  if (file.size > (image ? 12 : 4) * 1024 * 1024) throw new ApiError(`That ${image ? 'image' : 'PDF'} is over ${image ? 12 : 4} MB`, 400, {})
   const bytes = new Uint8Array(await file.arrayBuffer())
   let bin = ''
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))

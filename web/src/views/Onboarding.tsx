@@ -163,7 +163,7 @@ export function Onboarding({ isGuest, email, pendingEmail, onDone }: { isGuest: 
         kinds: d.kinds.length ? d.kinds : kindsFrom(`${p.headline ?? ''} ${p.skills ?? ''}`),
       })
       setStep(0)
-      if (r.unreadable) setError('That PDF is a scanned image, so we couldn’t read it. It’s saved for applications; fill in the rest here.')
+      if (r.unreadable) setError('We couldn’t read the text in that resume. It’s saved for applications; fill in the rest here.')
     } catch (err) {
       setError((err as Error).message)
     } finally {
@@ -248,8 +248,8 @@ export function Onboarding({ isGuest, email, pendingEmail, onDone }: { isGuest: 
           </div>
           <label className={`ob-resume${reading ? ' busy' : ''}`}>
             <strong>{reading ? 'Reading your resume…' : 'Have a resume? Drop it here'}</strong>
-            <span>We’ll fill in most of this for you. PDF.</span>
-            <input type="file" accept="application/pdf,.pdf" onChange={onResume} disabled={reading} aria-label="Upload your resume (PDF)" />
+            <span>We’ll fill in most of this for you. PDF, or a screenshot or photo of it.</span>
+            <input type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" onChange={onResume} disabled={reading} aria-label="Upload your resume (PDF or image)" />
           </label>
         </>
       )

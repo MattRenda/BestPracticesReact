@@ -1,5 +1,6 @@
 import express from 'express';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb, MAX_HEADCOUNT } from './db.js';
@@ -9,6 +10,7 @@ import { siteDomain } from './rules.js';
 import { createImporter } from './importer.js';
 import { createApplier, applyReadiness, formDefaults, humanCheckable } from './apply/agent.js';
 import { parseResume } from './resume-parse.js';
+import { imageKind, pdfFromImage } from './apply/pdf-tailor.js';
 import { hiringRoutes } from './hiring.js';
 import { createSecrets } from './secrets.js';
 import { createAtsApi } from './apply/ats-api.js';
@@ -96,10 +98,11 @@ export function createApp(
   const auth = createAuth(db, { mailer, publicUrl, adminEmails, production, log, ipLimit, googleClientId, fetchImpl, claimGuest });
   const { requireUser, requireRole, requireAdmin } = auth;
 
-  // Resume uploads are the only big request bodies (base64 PDF up to 4 MB).
+  // File uploads are the only big request bodies: a resume (PDF up to 4 MB, image up to 12 MB) or a document a
+  // form asked for (up to 8 MB), sent as base64, which is about a third bigger.
   const smallJson = express.json({ limit: '200kb' });
-  const bigJson = express.json({ limit: '6mb' });
-  app.use((req, res, next) => (req.path === '/api/profile/resume' ? bigJson : smallJson)(req, res, next));
+  const bigJson = express.json({ limit: '17mb' });
+  app.use((req, res, next) => (req.path === '/api/profile/resume' || req.path === '/api/profile/documents' ? bigJson : smallJson)(req, res, next));
   app.use((_req, res, next) => {
     res.set('X-Content-Type-Options', 'nosniff');
     res.set('Referrer-Policy', 'same-origin');
@@ -359,17 +362,32 @@ export function createApp(
   });
 
   app.post('/api/profile/resume', requireRole('dev'), async (req, res) => {
-    const buf = Buffer.from(String(req.body?.data || ''), 'base64');
-    if (buf.length < 100 || buf.subarray(0, 4).toString() !== '%PDF') return res.status(400).json({ error: 'Upload your resume as a PDF' });
-    if (buf.length > 4 * 1024 * 1024) return res.status(400).json({ error: 'That PDF is over 4 MB' });
+    let buf = Buffer.from(String(req.body?.data || ''), 'base64');
+    const image = imageKind(buf);
+    if (!image && (buf.length < 100 || buf.subarray(0, 4).toString() !== '%PDF')) return res.status(400).json({ error: 'Upload your resume as a PDF or an image (PNG or JPG)' });
+    if (image ? buf.length > 12 * 1024 * 1024 : buf.length > 4 * 1024 * 1024) return res.status(400).json({ error: `That ${image ? 'image' : 'PDF'} is over ${image ? 12 : 4} MB` });
     if (req.body?.parse && auth.limited(`resume:${req.user.id}`, 20, 24 * 3600_000))
       return res.status(429).json({ error: 'That’s a lot of resumes today. Try again tomorrow.' });
+    if (image) {
+      // Job forms take PDFs, and applicant systems need text: the picture becomes a PDF of itself with a text layer.
+      const tmp = mkdtempSync(path.join(tmpdir(), 'hireme-img-'));
+      try {
+        writeFileSync(path.join(tmp, `in.${image}`), buf);
+        await pdfFromImage(path.join(tmp, `in.${image}`), path.join(tmp, 'out.pdf'));
+        buf = readFileSync(path.join(tmp, 'out.pdf'));
+      } catch (e) {
+        log.warn?.(`resume image failed: ${e.message}`);
+        return res.status(400).json({ error: 'Couldn’t read that image. Try a clearer screenshot, or upload the PDF.' });
+      } finally {
+        rmSync(tmp, { recursive: true, force: true });
+      }
+    }
     db.prepare('INSERT OR IGNORE INTO dev_profiles (user_id) VALUES (?)').run(req.user.id);
     const file = `${req.user.id}-${Date.now()}.pdf`;
     const old = db.prepare('SELECT resume_file FROM dev_profiles WHERE user_id = ?').get(req.user.id)?.resume_file;
     writeFileSync(path.join(applier.resumesDir, file), buf);
     if (old) rmSync(path.join(applier.resumesDir, old), { force: true });
-    const raw = str(req.body?.name, 120).replace(/[^\w .()-]/g, '').replace(/(\.pdf)+$/i, '').trim();
+    const raw = str(req.body?.name, 120).replace(/[^\w .()-]/g, '').replace(/(\.(pdf|png|jpe?g|webp))+$/i, '').trim();
     const name = `${raw || 'Resume'}.pdf`;
     db.prepare('UPDATE dev_profiles SET resume_file = ?, resume_name = ? WHERE user_id = ?').run(file, name, req.user.id);
     if (!req.body?.parse) return res.json({ resume_name: name });

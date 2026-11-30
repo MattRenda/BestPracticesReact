@@ -11,12 +11,13 @@ ENV NODE_ENV=production PORT=8080 DB_PATH=/data/hireme.db PLAYWRIGHT_BROWSERS_PA
 WORKDIR /app
 COPY server/package*.json server/
 # Chromium (and the system libraries it needs) for the agent that applies to jobs for developers
-# Python with PyMuPDF to reword a developer's own resume PDF in place (server/py/resume_pdf.py)
+# Python with PyMuPDF to reword a developer's own resume PDF in place, and Tesseract (with Pillow) to turn a
+# resume screenshot or photo into a PDF with a text layer (server/py/resume_pdf.py)
 RUN npm --prefix server ci --omit=dev \
   && cd server && npx playwright install --with-deps chromium \
-  && apt-get update && apt-get install -y --no-install-recommends python3 python3-pip \
-  && pip3 install --no-cache-dir --break-system-packages pymupdf \
-  && python3 -c "import pymupdf" \
+  && apt-get update && apt-get install -y --no-install-recommends python3 python3-pip tesseract-ocr tesseract-ocr-eng \
+  && pip3 install --no-cache-dir --break-system-packages pymupdf pillow \
+  && python3 -c "import pymupdf, PIL" && tesseract --version \
   && rm -rf /var/lib/apt/lists/* /root/.cache
 COPY server server
 COPY --from=build /app/web/dist web/dist

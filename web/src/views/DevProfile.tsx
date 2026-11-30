@@ -124,7 +124,7 @@ export function DevProfileView({ isGuest, pendingEmail, onSaved }: { isGuest: bo
         <div className="head-actions">
           <label className="btn ghost small import">
             {reading ? 'Reading…' : 'Fill in from resume'}
-            <input type="file" accept="application/pdf,.pdf" onChange={fillFromResume} disabled={reading} />
+            <input type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" onChange={fillFromResume} disabled={reading} />
           </label>
           <label className="btn ghost small import">
             Import from file
@@ -400,7 +400,7 @@ function ApplyingSection({
             </a>
             <label className="link-btn upload">
               Replace
-              <input type="file" accept="application/pdf,.pdf" onChange={upload} />
+              <input type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" onChange={upload} />
             </label>
             <button
               type="button"
@@ -414,8 +414,8 @@ function ApplyingSection({
           <p className="resume-row">
             <span className="muted small">None uploaded. HireMe makes one from your profile; uploading yours makes applications stronger.</span>
             <label className="btn ghost small upload">
-              {uploading ? 'Uploading…' : 'Upload PDF'}
-              <input type="file" accept="application/pdf,.pdf" onChange={upload} disabled={uploading} />
+              {uploading ? 'Uploading…' : 'Upload PDF or image'}
+              <input type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" onChange={upload} disabled={uploading} />
             </label>
           </p>
         )}

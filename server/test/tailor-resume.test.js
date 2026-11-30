@@ -59,7 +59,7 @@ test('tailorResume uses the model’s version when it passes, and the original w
 
 import { checkUnitRewrite, prettyPhone, properSkill } from '../src/apply/resume.js';
 import { tailorUnits } from '../src/apply/ai.js';
-import { applyRewrites, extractUnits } from '../src/apply/pdf-tailor.js';
+import { applyRewrites, extractUnits, imageKind, pdfFromImage } from '../src/apply/pdf-tailor.js';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -73,6 +73,13 @@ try {
 } catch {
   pymupdf = false;
 }
+let ocr = pymupdf;
+try {
+  execFileSync('tesseract', ['--version']);
+} catch {
+  ocr = false;
+}
+const SCREENSHOT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'resume-screenshot.jpg');
 
 test('a rewrite of one paragraph of their own resume goes in only if it adds nothing and fits', () => {
   const resumeText = 'Rebuilt legacy pages in React and TypeScript, cutting page load time by 40 percent. Skills React, TypeScript, Node.js, CSS';
@@ -187,4 +194,19 @@ test('an application gets their own PDF reworded in place, with a picture; a fai
   assert.equal(Buffer.compare(same.buffer, (await import('node:fs')).readFileSync(FIXTURE)), 0);
   await applier.stop();
   srv.close();
+});
+
+test('a screenshot of a resume becomes a PDF of the page (phone bars and buttons cropped off) with readable text, never reworded', async (t) => {
+  if (!ocr) return t.skip('PyMuPDF or Tesseract not installed');
+  const fs = await import('node:fs');
+  assert.equal(imageKind(fs.readFileSync(SCREENSHOT)), 'jpg');
+  assert.equal(imageKind(Buffer.from('%PDF-1.4 xxxxxxxx')), '');
+  const out = path.join(mkdtempSync(path.join(tmpdir(), 'img-')), 'r.pdf');
+  await pdfFromImage(SCREENSHOT, out);
+  const { units, text } = await extractUnits(out);
+  assert.match(text, /MATTHEW RENDA/);
+  assert.match(text, /Lead Software Engineer/);
+  assert.doesNotMatch(text, /11:42|24%/, 'the phone status bar is cropped off');
+  assert.ok(units.length > 5);
+  assert.ok(units.every((u) => u.locked), 'an image can’t be reworded in place');
 });
