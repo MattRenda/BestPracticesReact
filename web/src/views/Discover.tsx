@@ -229,7 +229,6 @@ function SkillChips({ items, highlight, notUsed, onToggle }: { items: string[]; 
 }
 
 function RoleCardView({ c, onReported, notUsed, onToggle }: { c: RoleCard; onReported: () => void; notUsed: string[]; onToggle: (skill: string) => void }) {
-  const newSkills = c.skills.split(',').map((x) => x.trim()).filter((x) => x && !c.sharedSkills.some((h) => h.toLowerCase() === x.toLowerCase()))
   const s = c.startup
   const pay = salaryRange(c.salary_min, c.salary_max)
   const [details, setDetails] = useState(false)
@@ -250,7 +249,6 @@ function RoleCardView({ c, onReported, notUsed, onToggle }: { c: RoleCard; onRep
         {c.skills ? (
           <>
             <p className="card-sub">Skills for this job</p>
-            {newSkills.length > 0 && <p className="skill-note">Swipe right and these go on your resume. Tap any you haven’t used.</p>}
             <FitChips list={c.skills} highlight={c.sharedSkills} notUsed={notUsed} onToggle={onToggle} />
           </>
         ) : (
@@ -266,9 +264,7 @@ function RoleCardView({ c, onReported, notUsed, onToggle }: { c: RoleCard; onRep
             </p>
             {c.skills && (
               <div className="details-skills">
-                <p className="small">
-                  <strong>Skills for this job.</strong> {newSkills.length > 0 ? 'Swipe right and these go on your resume. Tap any you haven’t used.' : 'All on your profile.'}
-                </p>
+                <h3 className="card-sub">Skills for this job</h3>
                 <SkillChips items={c.skills.split(',').map((x) => x.trim()).filter(Boolean)} highlight={c.sharedSkills} notUsed={notUsed} onToggle={onToggle} />
               </div>
             )}

@@ -666,5 +666,4 @@ a { color: var(--moss); }
 .chips li.new button { border-color: color-mix(in srgb, var(--moss) 45%, var(--rule)); }
 .chips li.off button { color: var(--muted); text-decoration: line-through; border-style: dashed; }
 .skill-chips li.hit { padding: 4px 12px; }
-.skill-note { font-size: var(--t-sm); color: var(--muted); margin: -4px 0 8px !important; }
 .details-skills { margin: 4px 0 14px; }
