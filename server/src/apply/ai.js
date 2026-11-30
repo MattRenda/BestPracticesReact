@@ -291,16 +291,18 @@ export async function tailorUnits(env, units, job) {
   }
 }
 
-const STRUCTURE_RULES = `You turn what a developer wrote about themselves into a resume, without adding anything.
-Write this light markdown, nothing else:
-## Summary, then 2-3 sentences.
-## Experience, then for each job they mention: "### Title — Employer (dates)" and 1-3 "- " bullets.
-## Education, then "### Degree — School (year)", only if they mention a degree or school.
-- Use only what they wrote. Every job, employer, title, date, degree, number and skill must come from their words.
-  Titles and employers in their words ("lead software engineer" → "Lead Software Engineer"). If they give a length
-  ("over 8 years") instead of dates, put that in the parentheses ("8+ years"); if they give neither, leave them out.
-- Bullets restate what they said about that job, in plain resume style. Never add duties, results, team sizes,
-  products or tools they didn't write, and don't tie a skill to a job unless they did.
+const STRUCTURE_RULES = `You turn what a developer wrote about themselves into a complete resume. Write this light
+markdown, nothing else:
+## Summary, then 2-3 sentences on who they are: their role, how long they've done it, what they work with, what drives them.
+## Experience, then for EVERY job or company they mention: "### Title — Employer (dates)", then 2-3 "- " bullets.
+## Education, then "### Degree — School (year)" for each degree or school they mention (school and year only if given).
+- Facts an employer could check come only from their words: employers, schools, titles, dates, numbers, technologies,
+  products, clients, team sizes, results. Never add one. Titles and employers in their words ("lead software engineer"
+  → "Lead Software Engineer"; "the state of California" → "State of California"). If they give a length ("over 8
+  years") instead of dates, put it in the parentheses ("8+ years"); if neither, leave the parentheses out.
+- Bullets describe the role the way a resume does, in general terms that follow from their title, what they said
+  about it and the skills they list (for a software role, the kind of work they do with those skills). Plain and
+  believable; no invented specifics, metrics or achievements.
 - Don't write a name, contact details or a skills section (HireMe adds those). No preamble, no notes, no fences.`;
 
 /**

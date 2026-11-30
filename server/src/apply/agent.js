@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkModel, coverNote, draftAnswer, FACTUAL, pickCaptchaTiles, structureResume, tailorResume, tailorUnits } from './ai.js';
-import { checkUnitRewrite, hasJobLines, letterHtml, profileResume, resumeHeader, resumeHtml, structuredOk } from './resume.js';
+import { checkUnitRewrite, hasJobLines, letterHtml, profileResume, resumeHeader, resumeHtml, structuredProblem } from './resume.js';
 import { applyRewrites, extractUnits, previewPdf } from './pdf-tailor.js';
 import { autoAnswer } from './answers.js';
 import { regionLimit, livesInRegion, regionName } from '../regions.js';
@@ -326,8 +326,9 @@ export function createApplier(
       const header = resumeHeader(p, p.email);
       const skills = p.skills ? `\n## Skills\n${plain.split('\n## Skills\n')[1] || ''}` : '';
       const md = body ? `${header.join('\n')}\n${body}${skills}` : '';
-      structured.set(key, md && structuredOk(source, md, p.skills) ? md : plain);
-      if (md && structured.get(key) === plain) log.info?.('[resume] organizing the profile into a resume didn’t pass the check; using it as written');
+      const problem = md ? structuredProblem(source, md, p.skills) : 'no reply from the model';
+      structured.set(key, problem ? plain : md);
+      if (problem) log.info?.(`[resume] organizing the profile into a resume didn’t pass the check (${problem}); using it as written`);
     }
     return structured.get(key);
   }

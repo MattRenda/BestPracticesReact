@@ -240,14 +240,17 @@ const thin = {
   skills: 'react, typescript, javascript, next.js, node.js, css',
 };
 const organized = `## Summary
-Software engineer working in React, TypeScript and JavaScript, developing for 10+ years. Loves creating and finding new ways to ship beautiful work in a streamlined fashion.
+Lead software engineer with 10+ years of development experience and a bachelor's in computer science. Works across React, TypeScript, JavaScript, Next.js and Node.js, building web applications for the State of California. Driven by finding new ways to ship beautiful work in a streamlined fashion.
 ## Experience
 ### Lead Software Engineer — State of California (8+ years)
-- Lead software engineer for the State of California for over 8 years.
+- Lead software engineering work on web applications for the State of California.
+- Build front ends with React, TypeScript and Next.js, and back-end services with Node.js.
+- Guide engineering decisions and help the team ship polished, reliable work.
 ### Startup Lead — Fizld
-- Led Fizld, a private sector startup for website building.
+- Led Fizld, a private sector startup building websites for its customers.
+- Built website features with JavaScript and CSS.
 ## Education
-### Bachelor's in Computer Science`;
+### Bachelor's Degree in Computer Science`;
 
 test('a thin profile organized into a resume must only use what they wrote', () => {
   const source = [thin.headline, thin.bio, thin.experience].join('\n');
@@ -256,12 +259,13 @@ test('a thin profile organized into a resume must only use what they wrote', () 
   assert.equal(hasJobLines('Lead Engineer — Acme (2019 – present)\n• Built things'), true);
   assert.ok(structuredOk(source, md, thin.skills));
   const bad = {
-    'a duty they never wrote': md.replace('- Led Fizld, a private sector startup for website building.', '- Mentored junior developers and managed a team of engineers.'),
+    'a team size': md.replace('help the team ship', 'lead a team of 12 engineers to ship'),
+    'a product': md.replace('Built website features', 'Launched the DMV Online Portal and built website features'),
     'an employer': md.replace('State of California (8+ years)', 'Google (8+ years)'),
     'a title': md.replace('### Startup Lead — Fizld', '### Founder and CEO — Fizld'),
     'a number': md.replace('(8+ years)', '(12+ years)'),
-    'a technology': md.replace('in React, TypeScript', 'in React, Kubernetes, TypeScript'),
-    'a school': md.replace("Bachelor's in Computer Science", "Bachelor's in Computer Science — Stanford University"),
+    'a technology': md.replace('back-end services with Node.js', 'back-end services with Node.js and Kubernetes'),
+    'a school': md.replace("Bachelor's Degree in Computer Science", "Bachelor's Degree in Computer Science — Stanford University"),
     'a skill': md.replace('Node.js, CSS', 'Node.js, CSS, Python'),
   };
   for (const [what, v] of Object.entries(bad)) assert.equal(structuredOk(source, v, thin.skills), false, what);

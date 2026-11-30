@@ -51,29 +51,29 @@ const stem = (w) => w.replace(/(ing|ed|es|s)$/, '');
 /** True when the profile has jobs written as job lines ("Title — Company (dates)"), not just sentences. */
 export const hasJobLines = (experience) => String(experience || '').split('\n').some((l) => looksLikeHeading(l.trim()) && !/^education$/i.test(l.trim()));
 
+// Words a job or school line may use without the developer having written them: they describe, they don't claim.
+const LINE_WORDS = new Set('degree bachelor bachelors master masters associate science arts engineer engineering software developer development senior lead principal staff junior founder cofounder owner years year months present current startup company contractor freelance consultant intern'.split(' ').map(stem));
+
 /**
- * Checks a resume the AI organized from a thin profile (see structureResume) against what the developer wrote:
- * every number and known technology, nearly every word of each job/school line and most words of each bullet
- * and the summary come from their profile, no name appears that they didn't write, and the skills are theirs.
- * The header (first two lines) is HireMe's own and isn't checked.
+ * What's wrong with a resume the AI organized from a thin profile (see structureResume), or '' when nothing is.
+ * Facts an employer could check must come from what the developer wrote: every number, every known technology,
+ * every name (employer, school, product), and the words of each job and school line. Bullets and the summary may
+ * describe their work in general terms, within those limits. The skills are theirs, unchanged. The header (first
+ * two lines) is HireMe's own and isn't checked.
  */
-export function structuredOk(source, md, skills = '') {
+export function structuredProblem(source, md, skills = '') {
   const lines = String(md).split('\n').slice(2).map((l) => l.trim()).filter(Boolean);
-  if (!lines.some((l) => l.startsWith('### ')) || !lines.some((l) => /^## experience$/i.test(l))) return false;
+  if (!lines.some((l) => /^## experience$/i.test(l)) || !lines.some((l) => l.startsWith('### '))) return 'no jobs';
   const body = lines.join('\n');
   const src = `${source}\n${skills}`;
   const known = digitsIn(src);
-  if ([...digitsIn(body)].some((d) => !known.has(d))) return false;
+  const newNumber = [...digitsIn(body)].find((d) => !known.has(d));
+  if (newNumber) return `a number they didn't give (${newNumber})`;
   const tech = new Set(extractSkills(src, 999));
-  if (extractSkills(body, 999).some((t) => !tech.has(t))) return false;
+  const newTech = extractSkills(body, 999).find((t) => !tech.has(t));
+  if (newTech) return `a technology they didn't list (${newTech})`;
   const srcWords = new Set(contentWords(src).map(stem));
-  const share = (t) => {
-    const w = contentWords(t);
-    return w.length ? w.filter((x) => srcWords.has(stem(x))).length / w.length : 1;
-  };
-  // A capitalized word mid-sentence is a name (an employer, a product): it has to be one they wrote.
   const srcLower = src.toLowerCase();
-  const namesOk = (t) => (t.match(/(?<=[a-z,;:)]\s+|—\s+|-\s+)[A-Z][A-Za-z0-9&.]+/g) || []).every((n) => srcLower.includes(n.toLowerCase()));
   let section = '';
   for (const l of lines) {
     if (l.startsWith('## ')) {
@@ -83,15 +83,27 @@ export function structuredOk(source, md, skills = '') {
     if (section === 'skills') {
       const mine = new Set(String(skills).split(/[,;]/).map((x) => properSkill(x).toLowerCase()).filter(Boolean));
       const theirs = l.split(/\s*,\s*/).map((x) => x.toLowerCase()).filter(Boolean);
-      if (theirs.length !== mine.size || theirs.some((x) => !mine.has(x))) return false;
+      if (theirs.length !== mine.size || theirs.some((x) => !mine.has(x))) return 'changed skills';
       continue;
     }
     const t = l.replace(/^(### |- )/, '');
-    if (!namesOk(t)) return false;
-    if (share(t) < (l.startsWith('### ') ? 0.75 : 0.6)) return false;
+    // A capitalized word after the start of a sentence is a name (an employer, school, product): it must be theirs.
+    // (Job and school lines are in title case; their words are checked below instead.)
+    const name = l.startsWith('### ') ? '' : (t.match(/(?<=[a-z,;:)]\s+|[—–-]\s+)[A-Z][A-Za-z0-9&.']+/g) || []).map((n) => n.replace(/[.,;:!?]+$/, '').replace(/'s$/, '')).find((n) => !srcLower.includes(n.toLowerCase()));
+    if (name) return `a name they didn't give (${name})`;
+    if (l.startsWith('### ')) {
+      // "Title — Employer": the title in their words (or plain role words); the employer or school wholly theirs
+      const [title, ...org] = t.replace(/\([^)]*\)/g, '').split(/\s+[—–-]\s+/);
+      const w = contentWords(title);
+      const ok = w.filter((x) => srcWords.has(stem(x)) || LINE_WORDS.has(stem(x))).length;
+      if (w.length && ok / w.length < 0.75) return `a title not in their words (${t})`;
+      const stranger = contentWords(org.join(' ')).find((x) => !srcWords.has(stem(x)));
+      if (stranger) return `an employer or school they didn't give (${t})`;
+    }
   }
-  return true;
+  return '';
 }
+export const structuredOk = (source, md, skills = '') => !structuredProblem(source, md, skills);
 
 const digitsIn = (t) => new Set(String(t).match(/\d+/g) || []);
 const listItems = (t) =>
