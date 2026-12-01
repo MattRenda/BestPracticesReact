@@ -27,6 +27,8 @@ before(async () => {
   s.get('/ashby', (_req, res) => res.sendFile(path.join(here, 'fixtures/ashby.html')));
   s.get('/gh-attach', (_req, res) => res.sendFile(path.join(here, 'fixtures/greenhouse-attach.html')));
   s.get('/typeahead', (_req, res) => res.sendFile(path.join(here, 'fixtures/typeahead.html')));
+  s.get('/slow-submit', (_req, res) => res.sendFile(path.join(here, 'fixtures/slow-submit.html')));
+  s.get('/slow-done', (_req, res) => res.end());
   s.get('/picked', (req, res) => (picked.push(String(req.query.v)), res.end()));
   // A stand-in for a real check: tapping it tells the page it passed (the page then removes it)
   s.get('/recaptcha/api2/anchor', (_req, res) =>
@@ -587,6 +589,19 @@ test('a "Start typing…" box that lists nothing until you type still gets answe
   assert.equal(a?.answer, 'Other', 'HireMe isn’t a choice, so the honest pick is Other');
   // "Location" alone, places only after typing: their city, in their state (not the Nova Scotia one listed first).
   assert.deepEqual(picked, ['Sacramento, California, United States']);
+});
+
+test('a Submit button still spinning past 25 seconds is waited out, and the thank-you counts', async (t) => {
+  if (!browserOk) return t.skip('no headless browser available');
+  const dev = client();
+  await dev.signIn('slow@example.com');
+  await dev.req('PUT', '/profile', { ...PROFILE, name: 'Slow Poke', phone: '916-555-0177', work_authorized: 'yes', needs_sponsorship: 'no', us_citizen: 'yes' });
+  const sid = db.prepare("SELECT startup_id FROM roles WHERE external_id = 'ashby:main'").get().startup_id;
+  const rid = db.prepare("INSERT INTO roles (startup_id, source, external_id, title, description, apply_url, skills) VALUES (?, 'ats', 'ashby:slow', 'Senior Field Engineer', 'Controls.', ?, 'React')").run(sid, `${siteBase}/slow-submit`).lastInsertRowid;
+  await dev.req('POST', `/deck/${rid}`, { liked: true });
+  await applier.tick();
+  const a = (await dev.req('GET', '/applications')).body.find((x) => x.role_id === rid);
+  assert.equal(a.state, 'submitted', `${a.state}: ${a.error}`);
 });
 
 test('upload and fill are two steps: uploading saves the file; “Fill profile from resume” reads the saved one', async () => {

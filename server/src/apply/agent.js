@@ -787,6 +787,15 @@ export function createApplier(
     return null;
   }
 
+  /** Is the Submit button still working on it (spinner, disabled, aria-busy)? Then the site hasn't answered yet. */
+  async function submitBusy(page) {
+    const submit = await findSubmit(page);
+    if (!submit) return false;
+    return submit
+      .evaluate((b) => b.disabled || b.getAttribute('aria-disabled') === 'true' || b.getAttribute('aria-busy') === 'true' || !!b.querySelector('[class*="spin" i], [class*="load" i], [role="progressbar"]') || /loading|sending|submitting/i.test(String(b.className) + ' ' + b.innerText))
+      .catch(() => false);
+  }
+
   /**
    * Click Submit reliably: scroll into view, wait until actionable, clear a blocking
    * verification if needed, then click with a longer timeout. Falls back to force-click.
@@ -975,7 +984,10 @@ export function createApplier(
       pressedSubmit = true;
       let checked = false;
       let refilled = false;
-      for (let waited = 0; waited < 25_000; waited += 1000) {
+      // 25 seconds for the site to answer, longer (to 90) while its Submit button still shows it's sending.
+      let stillSending = false;
+      for (let waited = 0; waited < 90_000; waited += 1000) {
+        if (waited >= 25_000 && !(stillSending = await submitBusy(page))) break;
         await sleep(1000);
         const u = page.url();
         if ((u !== startUrl && /confirm|thank|success|submitted|complete/i.test(u)) || SUCCESS.test(await pageText(page))) return await done('submitted', '', [], filled);
@@ -1016,6 +1028,8 @@ export function createApplier(
           if (errors.length) return await done('failed', `Didn’t go through: the form didn’t accept it (${errors.slice(0, 3).map((e) => e.slice(0, 160)).join('; ')})`, [], filled);
         }
       }
+      if (stillSending || (await submitBusy(page)))
+        return await done('failed', 'May not have gone through: the site was still sending after 90 seconds. Check your email for a confirmation', [], filled);
       return await done('failed', 'May not have gone through: the site didn’t show a confirmation, often a hidden bot check', [], filled);
     } finally {
       await context.close().catch(() => {});
