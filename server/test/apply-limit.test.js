@@ -41,3 +41,18 @@ test('the daily limit says when the next application can go: when the oldest sen
   assert.equal(db.prepare("SELECT state FROM applications WHERE state = 'queued'").all().length, 1);
   applier.stop();
 });
+
+test('no daily limit by default: after 40 sends in a day the next one still goes', async () => {
+  const db = openDb(':memory:');
+  const applier = createApplier(db, { dataDir: mkdtempSync(path.join(tmpdir(), 'hireme-nolimit-')), autoStart: false, env: {}, log: { info() {}, warn() {}, error() {} } });
+  const dev = db.prepare("INSERT INTO users (email, role) VALUES ('d@example.com', 'dev')").run().lastInsertRowid;
+  const sid = db.prepare("INSERT INTO startups (name, website, domain, headcount) VALUES ('Acme', 'https://acme.example', 'acme.example', 8)").run().lastInsertRowid;
+  const role = () => db.prepare("INSERT INTO roles (startup_id, title) VALUES (?, 'Engineer')").run(sid).lastInsertRowid;
+  for (let i = 0; i < 40; i++) db.prepare("INSERT INTO applications (dev_id, role_id, state, updated_at) VALUES (?, ?, 'submitted', datetime('now', '-1 hours'))").run(dev, role());
+  const queued = db.prepare("INSERT INTO applications (dev_id, role_id, state, updated_at) VALUES (?, ?, 'queued', datetime('now', '-1 minutes'))").run(dev, role()).lastInsertRowid;
+  const l = applier.limitFor(dev);
+  assert.deepEqual([l.used, l.cap, l.nextAt], [40, null, null]);
+  await applier.tick();
+  assert.notEqual(db.prepare('SELECT state FROM applications WHERE id = ?').get(queued).state, 'queued', 'it was picked up');
+  applier.stop();
+});

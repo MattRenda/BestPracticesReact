@@ -154,7 +154,7 @@ export function createApplier(
     appLink = () => '',
     gapMs,
     pollMs = 15_000,
-    dailyCap = 30,
+    dailyCap = Number(env.APPLY_DAILY_CAP) || 0, // applications per developer per 24h; 0 = no limit
     emailDailyCap = Number(env.EMAIL_DAILY_CAP) || 300, // stays under the mail provider's daily limit
     autoStart = true,
   } = {},
@@ -1028,14 +1028,15 @@ export function createApplier(
    * Where a developer stands against the daily limit: sent in the last 24 hours, how many are queued, and when
    * (once the limit is reached) the next one can go out — when the oldest send that counts turns 24 hours old.
    */
+  const cap = dailyCap > 0 ? dailyCap : null; // null: no daily limit
   function limitFor(devId) {
     const counted = db
       .prepare("SELECT updated_at FROM applications WHERE dev_id = ? AND state IN ('submitted', 'running') AND updated_at > datetime('now', '-1 day') ORDER BY updated_at")
       .all(devId);
     const queued = db.prepare("SELECT COUNT(*) n FROM applications WHERE dev_id = ? AND state = 'queued'").get(devId).n;
     const used = counted.length;
-    const nextAt = used >= dailyCap ? new Date(sqlTime(counted[used - dailyCap].updated_at).getTime() + 86_400_000).toISOString() : null;
-    return { cap: dailyCap, used, queued, nextAt };
+    const nextAt = cap && used >= cap ? new Date(sqlTime(counted[used - cap].updated_at).getTime() + 86_400_000).toISOString() : null;
+    return { cap, used, queued, nextAt };
   }
   // Say once (per wait) in the logs when someone's queue is held by the limit, so a quiet log isn't a mystery.
   const cappedLogged = new Map();
@@ -1050,14 +1051,16 @@ export function createApplier(
   }
 
   function claimNext() {
-    const app = db
+    const app = !cap
+      ? db.prepare("SELECT * FROM applications WHERE state = 'queued' ORDER BY updated_at LIMIT 1").get()
+      : db
       .prepare(
         `SELECT a.* FROM applications a WHERE a.state = 'queued'
            AND (SELECT COUNT(*) FROM applications b WHERE b.dev_id = a.dev_id AND b.state IN ('submitted', 'running')
                 AND b.updated_at > datetime('now', '-1 day')) < ?
          ORDER BY a.updated_at LIMIT 1`,
       )
-      .get(dailyCap);
+      .get(cap);
     if (!app) {
       noteCapped();
       return null;

@@ -264,7 +264,7 @@ export interface FoundLinkedin {
 
 /** The daily cap on applications sent for one developer. `nextAt` is set once the cap is reached. */
 export interface ApplyLimit {
-  cap: number
+  cap: number | null // null: no daily limit
   used: number
   queued: number
   nextAt: string | null
