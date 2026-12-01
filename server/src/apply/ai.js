@@ -373,14 +373,20 @@ export async function pickCaptchaTiles(env, { imageBase64, promptText, gridSize 
   }
   const n = gridSize * gridSize;
   const model = env.ANTHROPIC_CAPTCHA_MODEL || env.ANTHROPIC_MODEL || 'claude-sonnet-5-5';
-  const system =
-    'You solve reCAPTCHA image challenges. Reply with ONLY a JSON array of 0-based tile indices that match the instruction. ' +
-    'Tiles are numbered left-to-right, top-to-bottom starting at 0. Example for a 3x3: [0,4,8]. ' +
-    'If none match, reply []. No other text, no markdown.';
+  // Force a machine-readable answer. Models otherwise describe pixel geometry and we can't click that.
+  const system = [
+    'You are a reCAPTCHA tile selector. Output ONLY a JSON array of integers.',
+    'The image is a square grid of tiles. Index 0 is top-left, then left-to-right, top-to-bottom.',
+    `For a ${gridSize}x${gridSize} grid valid indices are 0 through ${n - 1}.`,
+    'Include every tile that matches the instruction (even partially).',
+    'If none match, output [].',
+    'Do not explain. Do not use markdown. Do not mention coordinates or pixel sizes.',
+    'Examples of valid replies: [0,4,8]  or  [2,3,6,7]  or  []',
+  ].join(' ');
   const userText =
-    `Instruction: "${String(promptText || 'select the matching images').slice(0, 300)}".\n` +
-    `The image is a ${gridSize}x${gridSize} grid (${n} tiles, indices 0–${n - 1}). ` +
-    'Which tile indices contain what the instruction asks for?';
+    `Instruction from the CAPTCHA: "${String(promptText || 'select the matching images').slice(0, 300)}"\n` +
+    `Grid size: ${gridSize}x${gridSize} (${n} tiles).\n` +
+    'Return ONLY the JSON array of matching tile indices.';
   try {
     const text = await callClaude(
       env,
@@ -393,22 +399,75 @@ export async function pickCaptchaTiles(env, { imageBase64, promptText, gridSize 
       { model, timeoutMs: 60_000 },
     );
     const raw = String(text || '').trim();
-    // Accept plain [0,1,2], or fenced ```json ... ```, or "tiles": [0,1]
-    const m =
-      raw.match(/\[[\s\d,]*\]/) ||
-      raw.match(/```(?:json)?\s*(\[[\s\d,]*\])/i) ||
-      raw.match(/tiles?\s*[:=]\s*(\[[\s\d,]*\])/i);
-    const arrStr = m && (m[1] || m[0]);
-    if (!arrStr) {
-      console.warn(`[captcha] pickCaptchaTiles: unparseable reply from ${model}: ${raw.slice(0, 200)}`);
+    let idxs = parseTileArray(raw, n);
+
+    // Fallback: model described rows/columns in prose ("row 1 columns 0, 1 and 2").
+    if (!idxs) idxs = parseTileProse(raw, gridSize, n);
+
+    if (!idxs) {
+      console.warn(`[captcha] pickCaptchaTiles: unparseable reply from ${model}: ${raw.slice(0, 240)}`);
       return null;
     }
-    const idxs = JSON.parse(arrStr).filter((i) => Number.isInteger(i) && i >= 0 && i < n);
     console.info(`[captcha] pickCaptchaTiles: ${model} → [${idxs.join(', ')}] for "${String(promptText || '').slice(0, 60)}"`);
-    return [...new Set(idxs)];
+    return idxs;
   } catch (e) {
-    // Always log captcha failures (logModelError is rate-limited and hides the real reason).
     console.warn(`[captcha] pickCaptchaTiles failed (${model}): ${String(e.message || e).slice(0, 300)}`);
     return null;
   }
 }
+
+/** Pull a JSON array of ints out of a model reply. */
+function parseTileArray(raw, n) {
+  const m =
+    String(raw).match(/\[[\s\d,]*\]/) ||
+    String(raw).match(/```(?:json)?\s*(\[[\s\d,]*\])/i) ||
+    String(raw).match(/tiles?\s*[:=]\s*(\[[\s\d,]*\])/i);
+  const arrStr = m && (m[1] || m[0]);
+  if (!arrStr) return null;
+  try {
+    const idxs = JSON.parse(arrStr).filter((i) => Number.isInteger(i) && i >= 0 && i < n);
+    return [...new Set(idxs)];
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Last-resort: "row 1 ... columns 0, 1 and 2" → indices for a row-major grid.
+ * Also accepts "tiles 4, 5, 6" style mentions.
+ */
+function parseTileProse(raw, gridSize, n) {
+  const text = String(raw).toLowerCase();
+  const found = new Set();
+
+  for (const m of text.matchAll(/\b(?:tiles?|indices|index)\s*[#:.]?\s*([\d,\s]+(?:\s*(?:and|&)\s*\d+)*)/g)) {
+    for (const num of m[1].match(/\d+/g) || []) {
+      const i = Number(num);
+      if (i >= 0 && i < n) found.add(i);
+    }
+  }
+
+  for (const m of text.matchAll(/\brow\s*(\d+)\b[^.]{0,80}?\bcol(?:umn)?s?\s*([\d,\s]+(?:\s*(?:and|&)\s*\d+)*)/g)) {
+    let row = Number(m[1]);
+    if (row === gridSize) row = gridSize - 1;
+    if (row < 0 || row >= gridSize) continue;
+    for (const num of m[2].match(/\d+/g) || []) {
+      let col = Number(num);
+      if (col === gridSize) col = gridSize - 1;
+      if (col < 0 || col >= gridSize) continue;
+      found.add(row * gridSize + col);
+    }
+  }
+
+  const tail = text.match(/(?:answer|select|choose|click|indices?)\s*(?:is|=|:)?\s*([\d,\s]+)$/i);
+  if (tail) {
+    for (const num of tail[1].match(/\d+/g) || []) {
+      const i = Number(num);
+      if (i >= 0 && i < n) found.add(i);
+    }
+  }
+
+  if (!found.size) return null;
+  return [...found].sort((a, b) => a - b);
+}
+
