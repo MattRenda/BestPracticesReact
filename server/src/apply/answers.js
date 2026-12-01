@@ -386,5 +386,7 @@ export function autoAnswer({ question, options = [], short = true, profile: p, d
   // Links
   if (/url|link|website|profile|portfolio/.test(q)) return p.links?.portfolio || p.links?.github || p.links?.linkedin || '';
 
-  return short ? (ABOUT_YOU.test(q) ? clean(aboutMe(p, job).split(/(?<=\.)\s/)[0]) : '') : openEnded(question, p, job);
+  // A one-line box gets the same answer to an open question it recognizes ("Why are you interested in…?": Ashby
+  // often asks those in one-line boxes), so it's never left blank when the language model has nothing.
+  return short && ABOUT_YOU.test(q) ? clean(aboutMe(p, job).split(/(?<=\.)\s/)[0]) : openEnded(question, p, job);
 }

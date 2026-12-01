@@ -158,3 +158,12 @@ test('"How did you hear": Other before a guess like "Online community"', () => {
   const o = ['LinkedIn', 'Render careers page', 'Employee referral', 'Online community (Slack, Discord, Reddit, etc.)', 'Search engine (Google, etc.)', 'Other'];
   assert.equal(autoAnswer({ question: 'How did you hear about Render?', options: o, profile: { location: 'Rocklin, CA' }, defaults: {}, job: { company: 'Render' } }), 'Other');
 });
+
+test('an open question in a one-line box still gets an answer ("Why are you interested in Overview and this role?")', () => {
+  const p = { name: 'Matthew Renda', location: 'Rocklin, CA', skills: 'React, Node.js', headline: 'Full-stack engineer', experience: 'Software Engineer at State of California' };
+  const job = { company: 'Overview', title: 'Application Controls Engineer' };
+  const ask = (question) => autoAnswer({ question, options: [], short: true, profile: p, defaults: {}, job });
+  assert.match(ask('Why are you interested in Overview and this role?'), /^Overview's work lines up/);
+  assert.equal(ask('Tell us about a system you installed or integrated on a production line. What was your role?'), '', 'not something to make up');
+  assert.ok(!ask('What is your expected base salary range?'), 'salary isn’t an open question');
+});
