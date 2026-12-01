@@ -73,6 +73,21 @@ function choose(options, wanted, { positive = true } = {}) {
   );
 }
 
+const US_STATES = { AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California', CO: 'Colorado', CT: 'Connecticut', DE: 'Delaware', DC: 'District of Columbia', FL: 'Florida', GA: 'Georgia', HI: 'Hawaii', ID: 'Idaho', IL: 'Illinois', IN: 'Indiana', IA: 'Iowa', KS: 'Kansas', KY: 'Kentucky', LA: 'Louisiana', ME: 'Maine', MD: 'Maryland', MA: 'Massachusetts', MI: 'Michigan', MN: 'Minnesota', MS: 'Mississippi', MO: 'Missouri', MT: 'Montana', NE: 'Nebraska', NV: 'Nevada', NH: 'New Hampshire', NJ: 'New Jersey', NM: 'New Mexico', NY: 'New York', NC: 'North Carolina', ND: 'North Dakota', OH: 'Ohio', OK: 'Oklahoma', OR: 'Oregon', PA: 'Pennsylvania', RI: 'Rhode Island', SC: 'South Carolina', SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas', UT: 'Utah', VT: 'Vermont', VA: 'Virginia', WA: 'Washington', WV: 'West Virginia', WI: 'Wisconsin', WY: 'Wyoming' };
+/** "Rocklin, CA" → "California"; '' when the part after the comma isn't a US state. */
+export function usStateOf(location) {
+  const st = String(location || '').split(',')[1]?.trim() || '';
+  return US_STATES[st.toUpperCase()] || Object.values(US_STATES).find((n) => n.toLowerCase() === st.toLowerCase()) || '';
+}
+/** Does a place ("Rocklin, California, United States") name the state in their location ("Rocklin, CA")? */
+export function stateIn(place, location) {
+  const st = String(location || '').split(',')[1]?.trim() || '';
+  if (!st) return false;
+  const name = US_STATES[st.toUpperCase()] || st;
+  const abbr = Object.keys(US_STATES).find((k) => US_STATES[k].toLowerCase() === name.toLowerCase()) || st;
+  return new RegExp(`\\b(${name}|${abbr})\\b`, 'i').test(place);
+}
+
 /** The country they live in: the profile's, or the United States when their location names a US state. */
 function countryOf(p) {
   if (p.country) return p.country;
@@ -285,8 +300,8 @@ export function autoAnswer({ question, options = [], short = true, profile: p, d
       ? choose(options, 'hireme', { positive: false }) ||
           (job?.source === 'hn' && choose(options, 'hacker news', { positive: false })) ||
           choose(options, 'job board', { positive: false }) ||
-          choose(options, 'online', { positive: false }) ||
           choose(options, 'other', { positive: false }) ||
+          choose(options, 'online', { positive: false }) ||
           options.filter((o) => !isPlaceholder(o)).at(-1) ||
           ''
       : `Found it on ${foundOn}`;
@@ -309,6 +324,14 @@ export function autoAnswer({ question, options = [], short = true, profile: p, d
     const nums = options.map((o) => ({ o, n: Number((o.match(/\$?\s?(\d[\d,]*)\s*(k|K)?/) || [])[1]?.replace(/,/g, '') || NaN) * ((o.match(/\d\s*(k|K)\b/) && 1000) || 1) }));
     const fit = want && nums.find((x) => x.n >= want * 0.9);
     return fit ? fit.o : choose(options, 'flexible', { positive: false }) || options.filter((o) => !isPlaceholder(o))[Math.floor(options.filter((o) => !isPlaceholder(o)).length / 2)] || '';
+  }
+  // A field that's just "Location" / "City" / "Current location" (often a type-ahead of places): where they live.
+  if (/^\s*(your |current |home )?(location|city|city of residence|location \(city\)|city, state)\s*\*?\s*$/.test(q) && p.location) {
+    if (!options.length) return p.location;
+    const city = lc(p.location).split(',')[0].trim();
+    const here = options.filter((o) => lc(o).startsWith(city));
+    const hasState = /,\s*\S/.test(p.location);
+    return here.find((o) => stateIn(o, p.location)) || (!hasState && here.length === 1 ? here[0] : '');
   }
   if (/(are|do) you (currently )?(located|based|live|living|reside|residing)|where (are you|do you) (currently )?(located|based|live|reside)|place of residence|current (residence|location|city)/.test(q) && !/relocat|willing/.test(q)) {
     if (!YES_NO_START.test(q) && !options.length) return p.location || '';

@@ -17,6 +17,7 @@ const env = { CHROME_PATH: process.env.CHROME_PATH || (existsSync('/opt/google/c
 
 let site, siteBase, server, base, app, db, applier;
 const submissions = [];
+const picked = []; // places chosen in the type-ahead test page
 let browserOk = true;
 
 before(async () => {
@@ -26,6 +27,7 @@ before(async () => {
   s.get('/ashby', (_req, res) => res.sendFile(path.join(here, 'fixtures/ashby.html')));
   s.get('/gh-attach', (_req, res) => res.sendFile(path.join(here, 'fixtures/greenhouse-attach.html')));
   s.get('/typeahead', (_req, res) => res.sendFile(path.join(here, 'fixtures/typeahead.html')));
+  s.get('/picked', (req, res) => (picked.push(String(req.query.v)), res.end()));
   // A stand-in for a real check: tapping it tells the page it passed (the page then removes it)
   s.get('/recaptcha/api2/anchor', (_req, res) =>
     res.send('<body style="margin:0"><div id="recaptcha-anchor" aria-checked="false" style="height:80px;cursor:pointer" onclick="this.setAttribute(\'aria-checked\', \'true\'); this.textContent = \'✓\'; parent.postMessage(\'hireme-test-solved\', \'*\')">I am not a robot</div></body>'),
@@ -583,6 +585,8 @@ test('a "Start typing…" box that lists nothing until you type still gets answe
   assert.equal(r.state, 'practiced');
   const a = r.answers.find((x) => /hear about/i.test(x.question));
   assert.equal(a?.answer, 'Other', 'HireMe isn’t a choice, so the honest pick is Other');
+  // "Location" alone, places only after typing: their city, in their state (not the Nova Scotia one listed first).
+  assert.deepEqual(picked, ['Sacramento, California, United States']);
 });
 
 test('upload and fill are two steps: uploading saves the file; “Fill profile from resume” reads the saved one', async () => {

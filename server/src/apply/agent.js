@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { checkModel, coverNote, draftAnswer, FACTUAL, pickCaptchaTiles, structureResume, tailorResume, tailorUnits } from './ai.js';
 import { addSkillsToUnits, checkUnitRewrite, hasJobLines, letterHtml, profileResume, resumeHeader, resumeHtml, structuredProblem } from './resume.js';
 import { applyRewrites, extractUnits, previewPdf } from './pdf-tailor.js';
-import { autoAnswer } from './answers.js';
+import { autoAnswer, stateIn, usStateOf } from './answers.js';
 import { regionLimit, livesInRegion, regionName } from '../regions.js';
 import { extractSkills } from '../importer.js';
 
@@ -676,6 +676,13 @@ export function createApplier(
     const input = frame.locator(`[data-hireme-id="${combo.id}"]`);
     if (combo.want && (await pickCombo(frame, input, combo.want))) return true;
     if (!ask) return false;
+    let seenTexts = [];
+    let asked = '';
+    const giveUp = (why) => {
+      // So a question that comes back to the developer can be explained from the logs.
+      log.warn?.(`[combo] couldn't pick "${combo.question}" (${why}): wanted ${JSON.stringify(combo.want || '')}${asked ? `, then ${JSON.stringify(asked)}` : ''}; it offered ${seenTexts.length ? seenTexts.slice(0, 12).join(' / ') : 'nothing'}`);
+      return false;
+    };
     // Nothing matched what HireMe would say: open it, read the choices it offers, and pick one of those.
     const options = frame.locator('[role="option"]').filter({ visible: true });
     const read = async () => (await options.allInnerTexts().catch(() => [])).map((t) => t.trim()).filter(Boolean);
@@ -703,7 +710,9 @@ export function createApplier(
         }
       }
       const texts = [...seen].slice(0, 60);
+      seenTexts = texts;
       const want = texts.length ? await ask(combo.question, texts) : '';
+      asked = want;
       if (want && texts.includes(want)) {
         // Bring that choice up (type it, for a type-ahead) and click exactly it
         let exact = options.filter({ hasText: new RegExp(`^\\s*${escRe(want)}\\s*$`, 'i') }).first();
@@ -720,10 +729,10 @@ export function createApplier(
       }
       await input.fill('').catch(() => {});
       await input.press('Escape').catch(() => {});
-    } catch {
-      /* fall through */
+      return giveUp(!texts.length ? 'no options showed' : !want ? 'no answer fits its options' : 'clicking the choice didn’t take');
+    } catch (e) {
+      return giveUp(e.message.split('\n')[0]);
     }
-    return false;
   }
   async function pickCombo(frame, input, want) {
     const combo = { want };
@@ -743,10 +752,19 @@ export function createApplier(
         }
         const options = frame.locator('[role="option"]').filter({ visible: true });
         const pattern = decline ? DECLINE : new RegExp(yesNo ? `^\\s*${yesNo}\\b` : `^\\s*${escRe(text.slice(0, 25))}|\\b${escRe(text.slice(0, 25))}`, 'i');
-        const match = options.filter({ hasText: pattern }).first();
+        const matches = options.filter({ hasText: pattern });
         for (let waited = 0; waited < 5000; waited += 250) {
-          if (await match.count()) {
-            await match.click({ timeout: 3000 });
+          if (await matches.count()) {
+            await sleep(400); // let the rest of the suggestions arrive
+            let pick = matches.first();
+            if (city && usStateOf(want)) {
+              // A US place: the suggestion in their state, never the same name somewhere else.
+              const texts = await matches.allInnerTexts().catch(() => []);
+              const i = texts.findIndex((t) => stateIn(t, want));
+              if (i < 0) break; // none in their state: leave it rather than pick the wrong place
+              pick = matches.nth(i);
+            }
+            await pick.click({ timeout: 3000 });
             return true;
           }
           await sleep(250);

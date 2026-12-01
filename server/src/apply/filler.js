@@ -328,6 +328,7 @@
       }
 
       if (isCombo(el)) {
+        if (el.value.trim() && !/select|choose|start typing/i.test(el.value)) continue; // already picked (Ashby shows the choice in the box)
         let want = ruleFor(q, el)?.value(profile);
         if (!want) want = (await send('answer', { question, short: true }))?.data?.answer;
         out.combos.push({ id: el.dataset.hiremeId, question, want: want || '', required: isRequired(el) });

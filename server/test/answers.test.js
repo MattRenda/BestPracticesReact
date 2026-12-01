@@ -145,3 +145,16 @@ test('The positive pick never lands on an option that says no', () => {
   const p = { location: 'Rocklin, CA', skills: 'React' };
   assert.equal(autoAnswer({ question: 'Pick one', options: ["I can't commute", 'I am not able to', 'Yes, I can'], profile: p, defaults: {}, job: {} }), 'Yes, I can');
 });
+
+test('"Location" on its own is where they live; with suggestions, the one in their state', () => {
+  const p = { location: 'Rocklin, CA', skills: 'React' };
+  const ask = (options) => autoAnswer({ question: 'Location', options, profile: p, defaults: {}, job: {} });
+  assert.equal(ask([]), 'Rocklin, CA');
+  assert.equal(ask(['Rocklin, Nova Scotia, Canada', 'Rocklin, California, United States']), 'Rocklin, California, United States');
+  assert.equal(ask(['Rocklin, Nova Scotia, Canada']), '', 'never the same name somewhere else');
+});
+
+test('"How did you hear": Other before a guess like "Online community"', () => {
+  const o = ['LinkedIn', 'Render careers page', 'Employee referral', 'Online community (Slack, Discord, Reddit, etc.)', 'Search engine (Google, etc.)', 'Other'];
+  assert.equal(autoAnswer({ question: 'How did you hear about Render?', options: o, profile: { location: 'Rocklin, CA' }, defaults: {}, job: { company: 'Render' } }), 'Other');
+});

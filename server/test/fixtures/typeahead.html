@@ -16,6 +16,14 @@
       <input type="hidden" id="src-value" name="source">
       <div id="menu" class="menu" role="listbox" hidden></div>
     </div>
+    <!-- Like Ashby's Location box: just "Location", places only after typing (from the network, a moment later), and
+         the same city name in another country listed first -->
+    <div class="field">
+      <label for="loc">Location *</label>
+      <input id="loc" role="combobox" aria-autocomplete="list" aria-required="true" aria-expanded="false" placeholder="Start typing..." autocomplete="off">
+      <input type="hidden" id="loc-value" name="location">
+      <div id="loc-menu" class="menu" role="listbox" hidden></div>
+    </div>
     <button type="submit">Submit application</button>
   </form>
   <script>
@@ -41,6 +49,28 @@
       menu.hidden = !menu.children.length;
     };
     input.addEventListener('input', () => { document.getElementById('src-value').value = ''; show(); });
+    const PLACES = ['Sacramento, Nova Scotia, Canada', 'Sacramento, California, United States', 'Sacramento, Kentucky, United States', 'Rocklin, California, United States', 'Ottawa, Ontario, Canada'];
+    const loc = document.getElementById('loc');
+    const locMenu = document.getElementById('loc-menu');
+    let timer;
+    loc.addEventListener('input', () => {
+      document.getElementById('loc-value').value = '';
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const t = loc.value.trim().toLowerCase().split(',')[0].trim(); // searches by place name, like Ashby's
+        locMenu.innerHTML = '';
+        if (t.length < 3) { locMenu.hidden = true; return; }
+        for (const c of PLACES.filter((c) => c.toLowerCase().startsWith(t))) {
+          const d = document.createElement('div');
+          d.setAttribute('role', 'option');
+          d.textContent = c;
+          d.addEventListener('mousedown', (e) => { e.preventDefault(); loc.value = c; document.getElementById('loc-value').value = c; locMenu.hidden = true; fetch('/picked?v=' + encodeURIComponent(c)); });
+          locMenu.appendChild(d);
+        }
+        locMenu.hidden = !locMenu.children.length;
+      }, 300);
+    });
+    loc.addEventListener('keydown', (e) => { if (e.key === 'Escape') locMenu.hidden = true; });
     input.addEventListener('keydown', (e) => { if (e.key === 'Escape') menu.hidden = true; });
   </script>
 </body>
