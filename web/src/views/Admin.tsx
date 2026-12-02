@@ -30,7 +30,8 @@ export function AdminView({ onChange }: { onChange: () => void }) {
       <header className="view-head">
         <h1>Admin</h1>
         <p className="lede">
-          {q.stats.devs} developers · {q.stats.openRoles} live roles at {q.stats.listed} startups · {q.stats.submitted} applications sent
+          {q.stats.devs} developers · {q.stats.openRoles} live roles at {q.stats.listed} startups
+          {q.stats.openRolesLarger ? ` (+${q.stats.openRolesLarger} at companies over 50, for developers who include them)` : ''} · {q.stats.submitted} applications sent
         </p>
       </header>
       <ApplyMethodsPanel onChange={onChange} />

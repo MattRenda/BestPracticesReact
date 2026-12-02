@@ -231,6 +231,10 @@ export function DevProfileView({ isGuest, pendingEmail, onSaved }: { isGuest: bo
               )
             })}
           </fieldset>
+          <label className="check">
+            <input type="checkbox" checked={!!p.include_larger} onChange={(e) => update({ include_larger: e.target.checked })} />
+            Include companies over 50 people <span className="muted small">(up to 1,000)</span>
+          </label>
         </fieldset>
 
         <fieldset className="group">

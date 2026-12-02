@@ -131,27 +131,33 @@ test('import: small YC startups and their developer roles, nothing else', async 
   assert.deepEqual(stats.errors, []);
   const db = app.locals.db;
   const startups = db.prepare('SELECT name, status, headcount, stage, ats, ats_slug FROM startups ORDER BY name').all();
-  assert.deepEqual(startups.map((s) => s.name), ['Lumen Labs', 'Quiet Lab', 'Sphere', 'Tiny Rocket'], 'listed even without a job board; never BigCo or Staffwise');
-  assert.equal(stats.startups_added, 4);
+  assert.deepEqual(
+    startups.map((s) => [s.name, s.headcount]),
+    [['BigCo', 120], ['Lumen Labs', 8], ['MegaCorp', 400], ['Quiet Lab', 3], ['Sphere', 7], ['Tiny Rocket', 6]],
+    'listed even without a job board; companies up to 1,000 are kept (shown only to developers who include them); never Staffwise',
+  );
+  assert.equal(stats.startups_added, 6);
 
-  // Hacker News: only engineering posts that take email applications, at startups confirmed at 50 or fewer
+  // Hacker News: only engineering posts that take email applications, at companies of a known size up to 1,000
   const hn = db.prepare("SELECT r.title, r.apply_email, r.apply_url, r.work_mode, s.name, s.headcount, s.source FROM roles r JOIN startups s ON s.id = r.startup_id WHERE r.source = 'hn' ORDER BY s.name").all();
   assert.deepEqual(
     hn.map((r) => [r.name, r.title, r.apply_email, r.headcount]),
     [
       ['Lumen Labs', 'Full-stack Engineer (React, Python)', 'hiring@lumenlabs.example', 8],
+      ['MegaCorp', hn.find((r) => r.name === 'MegaCorp')?.title, hn.find((r) => r.name === 'MegaCorp')?.apply_email, 400],
       ['Tiny Rocket', 'Senior Backend Engineer', 'jobs@tinyrocket.example', 6],
     ],
-    'size from the post or from YC; never MegaCorp (400), NoMail (no email), Acme (sales) or Mystery (size unknown)',
+    'size from the post or from YC; never NoMail (no email), Acme (sales) or Mystery (size unknown)',
   );
-  assert.equal(hn[1].source, 'yc', 'joined to the YC startup it already knows');
-  assert.equal(hn[1].apply_url, 'https://news.ycombinator.com/item?id=9101');
-  assert.equal(hn[1].work_mode, 'remote');
+  const tiny = hn.find((r) => r.name === 'Tiny Rocket');
+  assert.equal(tiny.source, 'yc', 'joined to the YC startup it already knows');
+  assert.equal(tiny.apply_url, 'https://news.ycombinator.com/item?id=9101');
+  assert.equal(tiny.work_mode, 'remote');
   const byName = Object.fromEntries(startups.map((s) => [s.name, s]));
   assert.equal(byName['Tiny Rocket'].ats, 'ashby', 'found from the link on its homepage');
   assert.equal(byName['Tiny Rocket'].stage, 'YC W25');
   assert.equal(byName['Quiet Lab'].ats, 'greenhouse', 'found by name guess, confirmed by the post mentioning Quiet Lab');
-  assert.ok(!byName.BigCo, 'over 50 people');
+  assert.equal(byName.BigCo.status, 'listed', 'over 50 people: kept, for developers who include bigger companies');
   assert.ok(!byName.Staffwise, 'staffing agency');
   assert.ok(!requested.includes('https://quietlab.example/careers'), 'robots.txt disallowed /careers');
   assert.equal(byName.Sphere.ats, 'none', 'a same-named board that never mentions the company is not trusted');
@@ -171,7 +177,7 @@ test('import: small YC startups and their developer roles, nothing else', async 
   const again = await app.locals.importer.start();
   assert.deepEqual(again.errors, []);
   assert.equal(again.roles_added, 0);
-  assert.equal(again.roles_updated, 4);
+  assert.equal(again.roles_updated, 5);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM roles WHERE source = 'ats'").get().n, 2);
   assert.equal(db.prepare("SELECT title FROM roles WHERE external_id = 'greenhouse:7'").get().title, 'Staff Software Engineer');
 });
@@ -184,6 +190,15 @@ test('developers see imported roles, ranked by shared skills; a yes starts an ap
   let deck = (await dev.req('GET', '/deck')).body;
   assert.ok(deck.some((c) => c.title === 'Founding Engineer'));
   assert.ok(deck.some((c) => c.title === 'Senior Backend Engineer'));
+  // Companies over 50 people only with "Include companies over 50 people" on
+  assert.ok(!deck.some((c) => c.startup.name === 'MegaCorp'), 'over 50: not by default');
+  let prof = (await dev.req('PUT', '/profile', { name: 'Dee Example', headline: 'Engineer', skills: 'React, Node.js', include_larger: true })).body;
+  assert.equal(prof.include_larger, true);
+  assert.ok((await dev.req('GET', '/deck')).body.some((c) => c.startup.name === 'MegaCorp' && c.startup.headcount === 400));
+  prof = (await dev.req('PUT', '/profile', { name: 'Dee Example', headline: 'Engineer', skills: 'React, Node.js', include_larger: false })).body;
+  assert.equal(prof.include_larger, false);
+  deck = (await dev.req('GET', '/deck')).body;
+  assert.ok(!deck.some((c) => c.startup.name === 'MegaCorp'));
 
   // An admin switches everything but email and Ashby off
   const admin = client();
@@ -204,10 +219,10 @@ test('developers see imported roles, ranked by shared skills; a yes starts an ap
   assert.equal(saved[0].startup_name, 'Tiny Rocket');
 });
 
-test('re-import: removed posts close, startups that grow past 50 are retired', async () => {
+test('re-import: removed posts close, companies that grow past 1,000 are retired', async () => {
   const db = app.locals.db;
   boards['https://api.ashbyhq.com/posting-api/job-board/tinyrocket?includeCompensation=true'].jobs.shift(); // Founding Engineer filled
-  companies.find((c) => c.name === 'Quiet Lab').team_size = 60;
+  companies.find((c) => c.name === 'Quiet Lab').team_size = 1200;
   const stats = await app.locals.importer.start();
   assert.deepEqual(stats.errors, []);
   assert.ok(stats.roles_closed >= 1);

@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { openDb, MAX_HEADCOUNT } from './db.js';
+import { openDb, MAX_HEADCOUNT, LARGE_HEADCOUNT } from './db.js';
 import { createAuth } from './auth.js';
 import { createMailer } from './mail.js';
 import { siteDomain } from './rules.js';
@@ -135,6 +135,7 @@ export function createApp(
           visible: !!p.visible,
           auto_apply: undefined,
           work_modes: modeList(p.work_modes).length ? modeList(p.work_modes) : MODES,
+          include_larger: !!p.include_larger,
           tailor_resume: p.tailor_resume !== 0,
           saved_answers: parse(p.saved_answers, []),
           documents: parse(p.documents, []).map(({ kind, name }) => ({ kind, name })),
@@ -205,6 +206,8 @@ export function createApp(
    * The same job at the same company already applied to under another listing (a re-post gets a new id):
    * applying again would be a double application.
    */
+  /** The biggest company a developer's deck includes: 50, or up to 1,000 with "Include companies over 50 people" on. */
+  const maxFor = (userId) => (db.prepare('SELECT include_larger FROM dev_profiles WHERE user_id = ?').get(userId)?.include_larger ? LARGE_HEADCOUNT : MAX_HEADCOUNT);
   const SAME_JOB_APPLIED = `EXISTS (SELECT 1 FROM applications a2 JOIN roles r2 ON r2.id = a2.role_id
       WHERE a2.dev_id = @dev AND a2.role_id != r.id AND a2.state IN ('submitted', 'self_applied')
         AND r2.startup_id = r.startup_id AND lower(trim(r2.title)) = lower(trim(r.title))
@@ -235,7 +238,7 @@ export function createApp(
     for (const id of roleIds) {
       const role = db
         .prepare(`SELECT r.id, s.name FROM roles r JOIN startups s ON s.id = r.startup_id WHERE r.id = @id AND ${LIVE}`)
-        .get({ id, max: MAX_HEADCOUNT });
+        .get({ id, max: maxFor(userId) });
       const already = db.prepare('SELECT 1 FROM applications WHERE dev_id = ? AND role_id = ?').get(userId, id);
       if (role && !already) {
         if (enqueueOnce(userId, id)?.state === 'canceled') continue;
@@ -282,6 +285,7 @@ export function createApp(
       headline: str(b.headline, 120),
       location: str(b.location, 80),
       work_modes: workModes(b).join(','),
+      include_larger: b.include_larger ? 1 : 0,
       years: int(b.years),
       skills: skillList(b.skills).slice(0, 30).join(', '),
       bio: str(b.bio, 1500),
@@ -309,14 +313,14 @@ export function createApp(
     p.work_pref = p.work_modes.includes(',') ? 'any' : p.work_modes;
     db.prepare(
       `INSERT INTO dev_profiles (user_id, name, headline, location, work_pref, years, skills, bio, experience, links, salary_min, visible,
-         phone, work_authorized, needs_sponsorship, us_citizen, auto_apply, saved_answers, form_salary, form_notice, form_relocate, form_onsite, tailor_resume, work_modes)
+         phone, work_authorized, needs_sponsorship, us_citizen, auto_apply, saved_answers, form_salary, form_notice, form_relocate, form_onsite, tailor_resume, work_modes, include_larger)
        VALUES (@user_id, @name, @headline, @location, @work_pref, @years, @skills, @bio, @experience, @links, @salary_min, @visible,
-         @phone, @work_authorized, @needs_sponsorship, @us_citizen, @auto_apply, @saved_answers, @form_salary, @form_notice, @form_relocate, @form_onsite, @tailor_resume, @work_modes)
+         @phone, @work_authorized, @needs_sponsorship, @us_citizen, @auto_apply, @saved_answers, @form_salary, @form_notice, @form_relocate, @form_onsite, @tailor_resume, @work_modes, @include_larger)
        ON CONFLICT (user_id) DO UPDATE SET name=@name, headline=@headline, location=@location, work_pref=@work_pref, years=@years,
          skills=@skills, bio=@bio, experience=@experience, links=@links, salary_min=@salary_min, visible=@visible,
          phone=@phone, work_authorized=@work_authorized, needs_sponsorship=@needs_sponsorship, us_citizen=@us_citizen, auto_apply=@auto_apply,
          saved_answers=@saved_answers, form_salary=@form_salary, form_notice=@form_notice, form_relocate=@form_relocate,
-         form_onsite=@form_onsite, tailor_resume=@tailor_resume, work_modes=@work_modes,
+         form_onsite=@form_onsite, tailor_resume=@tailor_resume, work_modes=@work_modes, include_larger=@include_larger,
          updated_at=datetime('now')`,
     ).run({ user_id: req.user.id, ...p });
     const saved = getProfile(req.user.id);
@@ -479,13 +483,14 @@ export function createApp(
   app.get('/api/deck/summary', requireRole('dev'), (req, res) => {
     const me = getProfile(req.user.id);
     const base = `FROM roles r JOIN startups s ON s.id = r.startup_id WHERE ${LIVE} AND ${SENDABLE()}`;
-    const n = (extra) => db.prepare(`SELECT COUNT(*) n ${base} AND ${extra}`).get({ max: MAX_HEADCOUNT, me: req.user.id }).n;
+    const max = maxFor(req.user.id);
+    const n = (extra) => db.prepare(`SELECT COUNT(*) n ${base} AND ${extra}`).get({ max, me: req.user.id }).n;
     const swiped = (liked) => `EXISTS (SELECT 1 FROM dev_swipes d WHERE d.role_id = r.id AND d.dev_id = @me AND d.liked = ${liked})`;
     const notSwiped = 'NOT EXISTS (SELECT 1 FROM dev_swipes d WHERE d.role_id = r.id AND d.dev_id = @me)';
     const reported = "EXISTS (SELECT 1 FROM reports x WHERE x.reporter_id = @me AND x.target_type = 'startup' AND x.target_id = s.id)";
     const sameJob = SAME_JOB_APPLIED.replace('@dev', '@me');
     const out = {
-      live: db.prepare(`SELECT COUNT(*) n ${base}`).get({ max: MAX_HEADCOUNT }).n,
+      live: db.prepare(`SELECT COUNT(*) n ${base}`).get({ max }).n,
       liked: n(swiped(1)),
       passed: n(swiped(0)),
       sameJob: n(`${notSwiped} AND ${sameJob}`),
@@ -497,7 +502,7 @@ export function createApp(
     };
     const rows = db
       .prepare(`SELECT r.title, r.description, r.location, r.work_mode, r.lang ${base} AND ${notSwiped} AND NOT ${sameJob} AND NOT ${reported}`)
-      .all({ max: MAX_HEADCOUNT, me: req.user.id });
+      .all({ max, me: req.user.id });
     const modes = new Set(me?.work_modes || []);
     for (const r of rows) {
       if (r.lang && r.lang !== 'en') out.otherLanguage++;
@@ -524,7 +529,7 @@ export function createApp(
            AND NOT EXISTS (SELECT 1 FROM reports x WHERE x.reporter_id = @me AND x.target_type = 'startup' AND x.target_id = s.id)
          ORDER BY COALESCE(r.posted_at, r.created_at) DESC LIMIT 2000`,
       )
-      .all({ me: req.user.id, max: MAX_HEADCOUNT });
+      .all({ me: req.user.id, max: maxFor(req.user.id) });
     // English postings only: HireMe applies in English. Each role's language is worked out once and kept.
     const setLang = db.prepare('UPDATE roles SET lang = ? WHERE id = ?');
     for (const r of rows)
@@ -583,7 +588,7 @@ export function createApp(
   /** Swipe right: HireMe applies (or asks for what it still needs). Swipe left: skip. */
   app.post('/api/deck/:roleId', requireRole('dev'), (req, res) => {
     const roleId = int(req.params.roleId);
-    const role = db.prepare(`SELECT r.id, r.apply_url FROM roles r JOIN startups s ON s.id = r.startup_id WHERE r.id = @id AND ${LIVE}`).get({ id: roleId, max: MAX_HEADCOUNT });
+    const role = db.prepare(`SELECT r.id, r.apply_url FROM roles r JOIN startups s ON s.id = r.startup_id WHERE r.id = @id AND ${LIVE}`).get({ id: roleId, max: maxFor(req.user.id) });
     if (!role) return res.status(404).json({ error: 'That role isn’t open anymore' });
     const liked = req.body?.liked ? 1 : 0;
     // Swiping right says "I've used the skills on this card" (the card says so): they join the profile and go on
@@ -643,7 +648,7 @@ export function createApp(
   app.post('/api/applications', requireRole('dev'), (req, res) => {
     if (req.user.isGuest) return res.status(403).json({ error: 'Add your email first, so companies can reply to you', needsAccount: true });
     const roleId = int(req.body?.roleId);
-    const role = db.prepare(`SELECT r.id FROM roles r JOIN startups s ON s.id = r.startup_id WHERE r.id = @id AND ${LIVE}`).get({ id: roleId, max: MAX_HEADCOUNT });
+    const role = db.prepare(`SELECT r.id FROM roles r JOIN startups s ON s.id = r.startup_id WHERE r.id = @id AND ${LIVE}`).get({ id: roleId, max: maxFor(req.user.id) });
     if (!role) return res.status(404).json({ error: 'That role isn’t open anymore' });
     const p = applier.profileFor(req.user.id);
     const missing = applyReadiness(p);
@@ -1076,6 +1081,7 @@ export function createApp(
       devs: db.prepare("SELECT COUNT(*) n FROM users WHERE role = 'dev' AND is_guest = 0").get().n,
       guests: db.prepare('SELECT COUNT(*) n FROM users WHERE is_guest = 1').get().n,
       openRoles: db.prepare(`SELECT COUNT(*) n FROM roles r JOIN startups s ON s.id = r.startup_id WHERE ${LIVE} AND ${SENDABLE()}`).get({ max: MAX_HEADCOUNT }).n,
+      openRolesLarger: db.prepare(`SELECT COUNT(*) n FROM roles r JOIN startups s ON s.id = r.startup_id WHERE ${LIVE} AND ${SENDABLE()} AND s.headcount > ${MAX_HEADCOUNT}`).get({ max: LARGE_HEADCOUNT }).n,
       listed: db.prepare("SELECT COUNT(*) n FROM startups WHERE status IN ('listed', 'approved')").get().n,
       submitted: db.prepare("SELECT COUNT(*) n FROM applications WHERE state = 'submitted'").get().n,
     };

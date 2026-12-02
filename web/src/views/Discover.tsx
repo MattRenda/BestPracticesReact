@@ -24,10 +24,17 @@ export function Discover({ me, onChange }: { me: Me; onChange: () => void }) {
   const [resent, setResent] = useState(false)
   const [toast, setToast] = useToast()
   const pendingEmail = me.user?.pendingEmail ?? ''
+  const [larger, setLarger] = useState(false) // "Include companies over 50 people" is on
 
   const load = useCallback(() => {
     api.roleDeck().then(setDeck, (e: ApiError) => (e.data?.needsProfile ? setNeedsProfile(true) : setToast(e.message)))
-    api.profile().then((p) => setMissing(p.applyMissing ?? []), () => {})
+    api.profile().then(
+      (p) => {
+        setMissing(p.applyMissing ?? [])
+        setLarger(!!p.include_larger)
+      },
+      () => {},
+    )
   }, [setToast])
   useEffect(load, [load])
 
@@ -104,7 +111,15 @@ export function Discover({ me, onChange }: { me: Me; onChange: () => void }) {
     <section className="view swipe-view">
       <div className="status-strip">
         <span>
-          <strong>Startups only</strong> · every company has 50 people or fewer
+          {larger ? (
+            <>
+              <strong>Startups</strong> · including companies up to 1,000 people
+            </>
+          ) : (
+            <>
+              <strong>Startups only</strong> · every company has 50 people or fewer
+            </>
+          )}
         </span>
         <span className="muted">Swipe right and HireMe applies for you</span>
       </div>

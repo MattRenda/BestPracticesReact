@@ -25,6 +25,7 @@ export interface DevProfile {
   location?: string
   work_pref?: WorkPref
   work_modes?: WorkMode[] // the kinds of jobs in their deck
+  include_larger?: boolean // deck includes companies over 50 people (up to 1,000)
   years?: number | null
   skills?: string
   bio?: string
@@ -192,7 +193,7 @@ export interface ApplyMethod {
 export interface AdminQueue {
   reports: Report[]
   hidden: HiddenStartup[]
-  stats: { devs: number; openRoles: number; listed: number; submitted: number }
+  stats: { devs: number; openRoles: number; openRolesLarger?: number; listed: number; submitted: number }
 }
 
 export interface HiringRole {

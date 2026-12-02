@@ -5,7 +5,7 @@
 
 import { extractSkills, htmlToText, isDevRole } from './importer.js';
 import { looksLikeAgency, siteDomain } from './rules.js';
-import { MAX_HEADCOUNT } from './db.js';
+import { LARGE_HEADCOUNT } from './db.js';
 
 const API = 'https://hn.algolia.com/api/v1';
 export const FREE_MAIL = /@(gmail|googlemail|yahoo|hotmail|outlook|live|icloud|me|aol|proton(mail)?|pm|hey|fastmail|gmx|yandex|zoho)\.[a-z.]+$/i;
@@ -118,7 +118,7 @@ export async function importHn(db, { fetchImpl = fetch, log = console, stats, mo
       // A startup HireMe itself created from an earlier HN post is re-checked against the post each time.
       const trusted = known && known.source !== 'hn' ? known.headcount : null;
       const headcount = trusted || p.teamSize || (p.stage ? 0 : null);
-      if (headcount == null || headcount > MAX_HEADCOUNT) continue;
+      if (headcount == null || headcount > LARGE_HEADCOUNT) continue;
       if (known?.source === 'hn' && known.headcount !== headcount) db.prepare('UPDATE startups SET headcount = ? WHERE id = ?').run(headcount, known.id);
       if (known && ['rejected', 'pending', 'retired'].includes(known.status)) continue;
       let startupId = known?.id;
@@ -173,6 +173,6 @@ export async function importHn(db, { fetchImpl = fetch, log = console, stats, mo
         db.prepare("UPDATE roles SET status = 'closed' WHERE id = ?").run(r.id);
         stats.roles_closed++;
       }
-  log.info?.(`[import] Hacker News: ${n.posts} posts, ${n.email} take email applications, +${n.added} roles at startups of ${MAX_HEADCOUNT} or fewer`);
+  log.info?.(`[import] Hacker News: ${n.posts} posts, ${n.email} take email applications, +${n.added} roles at companies of ${LARGE_HEADCOUNT} or fewer`);
   return n;
 }

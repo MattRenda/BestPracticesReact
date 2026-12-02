@@ -6,7 +6,7 @@
 // We never scrape ycombinator.com: its terms of use forbid that.
 //
 // Imported startups are 'listed' while they're hiring and have 50 or fewer people; then 'retired'.
-import { MAX_HEADCOUNT } from './db.js';
+import { LARGE_HEADCOUNT } from './db.js';
 import { looksLikeAgency, siteDomain } from './rules.js';
 import { importHn } from './hn.js';
 
@@ -305,12 +305,12 @@ export function createImporter(db, { fetchImpl = fetch, log = console, concurren
     if (s && s.source !== 'yc') return; // added by a founder in the earlier two-sided version; leave it alone
     if (s?.status === 'rejected') return;
 
-    const tooBig = !c.team_size || c.team_size > MAX_HEADCOUNT;
+    const tooBig = !c.team_size || c.team_size > LARGE_HEADCOUNT; // over 50 are kept for developers who opt in
     const fields = {
       name: String(c.name).slice(0, 80),
       website: c.website.startsWith('http') ? c.website : `https://${c.website}`,
       domain,
-      headcount: Math.max(1, Math.min(Number(c.team_size) || 1, 999)),
+      headcount: Math.max(1, Math.min(Number(c.team_size) || 1, 99_999)),
       stage: c.batch ? `YC ${c.batch.replace(/^(Winter|Summer|Spring|Fall) (\d{2})(\d{2})$/, (_, season, _c, yy) => `${season[0]}${yy}`)}` : '',
       one_liner: String(c.one_liner || '').slice(0, 140),
       about: String(c.long_description || '').slice(0, 2000),
@@ -384,7 +384,7 @@ export function createImporter(db, { fetchImpl = fetch, log = console, concurren
       );
       // Companies that grew past the limit still pass through so their listings get retired.
       if (limit) companies = companies.slice(0, limit);
-      stats.companies = companies.filter((c) => c.team_size && c.team_size <= MAX_HEADCOUNT).length;
+      stats.companies = companies.filter((c) => c.team_size && c.team_size <= LARGE_HEADCOUNT).length;
       let i = 0;
       const worker = async () => {
         while (i < companies.length) {

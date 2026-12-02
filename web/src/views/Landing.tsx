@@ -110,7 +110,7 @@ export function Landing({ me, onStart }: { me?: Me; onStart: () => void }) {
         <div className="hero-more">
           <ul className="promises">
             <li>
-              <strong>Startups only.</strong> Every company has 50 people or fewer. No big companies, ever.
+              <strong>Startups first.</strong> Every company has 50 people or fewer, unless you choose to include ones up to 1,000.
             </li>
             <li>
               <strong>No recruiters.</strong> Roles come straight from startups, including Hacker News “Who is hiring?” posts, and staffing agencies are filtered out.

@@ -219,7 +219,8 @@ export function openDb(file = DB_PATH) {
     ['tailor_resume', 'INTEGER NOT NULL DEFAULT 1'], // attach a resume tailored to each job (off: their own PDF as is)
     ['verify_resume', 'INTEGER NOT NULL DEFAULT 0'], // stop before sending so they can check the resume and the posting's skills
     ['declined_skills', "TEXT NOT NULL DEFAULT '[]'"],
-    ['work_modes', "TEXT NOT NULL DEFAULT 'remote,hybrid,onsite'"], // the kinds of jobs in their deck // posting skills they said they haven't used: not suggested again
+    ['work_modes', "TEXT NOT NULL DEFAULT 'remote,hybrid,onsite'"], // the kinds of jobs in their deck
+    ['include_larger', 'INTEGER NOT NULL DEFAULT 0'], // deck includes companies over MAX_HEADCOUNT (up to LARGE_HEADCOUNT) // posting skills they said they haven't used: not suggested again
     ['documents', "TEXT NOT NULL DEFAULT '[]'"], // [{kind, name, type, file}]: transcript, portfolio… (see documents.js)
   ]);
   // There's no check step any more (a right swipe confirms the job's skills; HireMe tailors and sends).
@@ -293,3 +294,5 @@ export function openDb(file = DB_PATH) {
 }
 
 export const MAX_HEADCOUNT = 50;
+// Companies up to this size are imported too; a developer sees them only with "Include companies over 50 people" on.
+export const LARGE_HEADCOUNT = 1000;
