@@ -212,7 +212,8 @@ a.btn { display: inline-block; text-decoration: none; text-align: center; }
 }
 .stamp-apply { right: 20px; color: var(--moss); transform: rotate(12deg); }
 .stamp-skip { left: 20px; color: var(--soil); transform: rotate(-12deg); }
-.deck-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 10px; border: 2px dashed var(--rule); border-radius: 18px; padding: 24px; color: var(--muted); }
+.deck-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; text-align: center; gap: 10px; border: 2px dashed var(--rule); border-radius: 18px; padding: 24px; color: var(--muted); overflow-y: auto; overscroll-behavior: contain; }
+.deck-empty > * { flex-shrink: 0; } /* taller than the box: it scrolls inside the border instead of spilling over */
 .deck-empty h2 { color: var(--ink); font-size: var(--t-xl); }
 .deck-empty p { margin: 0 0 6px; max-width: 34ch; }
 
