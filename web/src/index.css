@@ -667,3 +667,7 @@ a { color: var(--moss); }
 .chips li.off button { color: var(--muted); text-decoration: line-through; border-style: dashed; }
 .skill-chips li.hit { padding: 4px 12px; }
 .details-skills { margin: 4px 0 14px; }
+
+.deck-summary { margin: 10px auto 14px; max-width: 30em; text-align: left; }
+.deck-summary ul { margin: 4px 0 0; padding-left: 1.2em; }
+.deck-summary li { margin: 2px 0; }

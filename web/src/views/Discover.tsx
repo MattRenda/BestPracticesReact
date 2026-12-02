@@ -134,6 +134,7 @@ export function Discover({ me, onChange }: { me: Me; onChange: () => void }) {
           <>
             <h2>You’ve seen every open role</h2>
             <p>HireMe checks startup job boards twice a day, so new roles show up often. Check back soon.</p>
+            <DeckSummary />
             <button className="btn ghost" onClick={load}>
               Refresh
             </button>
@@ -142,6 +143,42 @@ export function Discover({ me, onChange }: { me: Me; onChange: () => void }) {
       />
       <Toast msg={toast} />
     </section>
+  )
+}
+
+/** Where the live roles went: swiped, or left out by one of the deck's filters (with the profile one to change). */
+function DeckSummary() {
+  const [d, setD] = useState<Awaited<ReturnType<typeof api.deckSummary>> | null>(null)
+  useEffect(() => {
+    api.deckSummary().then(setD).catch(() => {})
+  }, [])
+  if (!d) return null
+  const n = (x: number) => x.toLocaleString()
+  const rows: [number, string][] = [
+    [d.liked, 'you swiped right on'],
+    [d.passed, 'you passed on'],
+    [d.sameJob, 'are the same job as one you applied to (listed twice)'],
+    [d.otherMode, 'don’t match Remote / Hybrid / On-site on your profile'],
+    [d.otherRegion, 'are only for people based in another country or region'],
+    [d.otherLanguage, 'aren’t in English'],
+    [d.reported, 'are at companies you reported'],
+  ]
+  return (
+    <div className="deck-summary">
+      <p className="small">
+        <strong>{n(d.live)} live roles</strong>
+        {d.left > 0 ? ` · ${n(d.left)} still to show (tap Refresh)` : ''}
+      </p>
+      <ul className="small muted">
+        {rows
+          .filter(([v]) => v > 0)
+          .map(([v, what]) => (
+            <li key={what}>
+              {n(v)} {what}
+            </li>
+          ))}
+      </ul>
+    </div>
   )
 }
 

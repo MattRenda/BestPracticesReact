@@ -438,3 +438,23 @@ test('swiping right confirms the card’s skills: used ones join the profile, ta
   await dev.req('POST', `/deck/${second.rid}`, { liked: false });
   assert.equal((await dev.req('GET', '/profile')).body.skills, prof.skills);
 });
+
+test('the deck summary says where the live roles went', async () => {
+  const shown = listedRole({ name: 'Sum Shown' });
+  const passed = listedRole({ name: 'Sum Passed' });
+  const office = listedRole({ name: 'Sum Office' });
+  const abroad = listedRole({ name: 'Sum Abroad' });
+  db.prepare("UPDATE roles SET work_mode = 'onsite' WHERE id = ?").run(office.rid);
+  db.prepare("UPDATE roles SET location = 'Remote - LATAM', title = 'Engineer - Latam' WHERE id = ?").run(abroad.rid);
+  const dev = client();
+  await dev.signIn('summary@example.com');
+  await dev.req('PUT', '/profile', { ...DEV_PROFILE, location: 'Rocklin, CA', work_modes: ['remote', 'hybrid'] });
+  await dev.req('POST', `/deck/${passed.rid}`, { liked: false });
+  const d = (await dev.req('GET', '/deck/summary')).body;
+  assert.ok(d.live >= 4);
+  assert.equal(d.passed, 1);
+  assert.ok(d.otherMode >= 1, JSON.stringify(d));
+  assert.ok(d.otherRegion >= 1, JSON.stringify(d));
+  assert.equal(d.live, d.liked + d.passed + d.sameJob + d.reported + d.otherLanguage + d.otherRegion + d.otherMode + d.left, 'every live role is accounted for');
+  assert.ok((await dev.req('GET', '/deck')).body.some((c) => c.id === shown.rid));
+});

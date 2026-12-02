@@ -472,6 +472,42 @@ export function createApp(
     return `(r.apply_email IS NOT NULL OR ${viaApi}${on.length ? ` OR ${systemOf} IN (${on.map((x) => `'${x}'`).join(', ')})` : ''})`;
   };
 
+  /**
+   * Where the live roles went, for one developer: { live, liked, passed, sameJob, reported, otherLanguage,
+   * otherRegion, otherMode, left }. Shown when their deck runs out, so "1,000 roles, none for me" explains itself.
+   */
+  app.get('/api/deck/summary', requireRole('dev'), (req, res) => {
+    const me = getProfile(req.user.id);
+    const base = `FROM roles r JOIN startups s ON s.id = r.startup_id WHERE ${LIVE} AND ${SENDABLE()}`;
+    const n = (extra) => db.prepare(`SELECT COUNT(*) n ${base} AND ${extra}`).get({ max: MAX_HEADCOUNT, me: req.user.id }).n;
+    const swiped = (liked) => `EXISTS (SELECT 1 FROM dev_swipes d WHERE d.role_id = r.id AND d.dev_id = @me AND d.liked = ${liked})`;
+    const notSwiped = 'NOT EXISTS (SELECT 1 FROM dev_swipes d WHERE d.role_id = r.id AND d.dev_id = @me)';
+    const reported = "EXISTS (SELECT 1 FROM reports x WHERE x.reporter_id = @me AND x.target_type = 'startup' AND x.target_id = s.id)";
+    const sameJob = SAME_JOB_APPLIED.replace('@dev', '@me');
+    const out = {
+      live: db.prepare(`SELECT COUNT(*) n ${base}`).get({ max: MAX_HEADCOUNT }).n,
+      liked: n(swiped(1)),
+      passed: n(swiped(0)),
+      sameJob: n(`${notSwiped} AND ${sameJob}`),
+      reported: n(`${notSwiped} AND NOT ${sameJob} AND ${reported}`),
+      otherLanguage: 0,
+      otherRegion: 0,
+      otherMode: 0,
+      left: 0,
+    };
+    const rows = db
+      .prepare(`SELECT r.title, r.description, r.location, r.work_mode, r.lang ${base} AND ${notSwiped} AND NOT ${sameJob} AND NOT ${reported}`)
+      .all({ max: MAX_HEADCOUNT, me: req.user.id });
+    const modes = new Set(me?.work_modes || []);
+    for (const r of rows) {
+      if (r.lang && r.lang !== 'en') out.otherLanguage++;
+      else if (!livesInRegion(me?.location, regionLimit(r))) out.otherRegion++;
+      else if (!modes.has(r.work_mode)) out.otherMode++;
+      else out.left++;
+    }
+    res.json(out);
+  });
+
   app.get('/api/deck', requireRole('dev'), (req, res) => {
     const me = getProfile(req.user.id);
     if (!profileComplete(me)) return res.status(409).json({ error: 'Finish your profile first', needsProfile: true });
