@@ -135,7 +135,7 @@ function ImportPanel({ onDone }: { onDone: () => void }) {
           {state?.running ? 'Importing…' : 'Run import now'}
         </button>
       </div>
-      <p className="small">Engineering roles from YC startups with 50 or fewer people, read from their own job boards. Runs automatically twice a day.</p>
+      <p className="small">Engineering roles from YC companies of up to 1,000 people (over 50 only for developers who include them), read from their own job boards (Ashby, Greenhouse, Lever, Workable), plus Hacker News “Who is hiring?” posts and freelance gigs. Runs automatically twice a day.</p>
       {last && (
         <p className="muted small">
           Last run {ago(last.started_at)}
