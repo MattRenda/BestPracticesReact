@@ -184,6 +184,7 @@ export function openDb(file = DB_PATH) {
   // roles.source: 'manual' (old founder-written roles; not shown) | 'ats' (imported from the startup's job board)
   //   | 'hn' (Hacker News "Who is hiring?") | 'direct' (posted on HireMe by someone at the startup).
   addColumns('roles', [
+    ['employment', "TEXT NOT NULL DEFAULT ''"], // 'fulltime' | 'contract' | 'parttime' | 'internship' | '' (not said)
     ['source', "TEXT NOT NULL DEFAULT 'manual'"],
     ['external_id', 'TEXT'],
     ['apply_url', 'TEXT'],
@@ -220,7 +221,8 @@ export function openDb(file = DB_PATH) {
     ['verify_resume', 'INTEGER NOT NULL DEFAULT 0'], // stop before sending so they can check the resume and the posting's skills
     ['declined_skills', "TEXT NOT NULL DEFAULT '[]'"],
     ['work_modes', "TEXT NOT NULL DEFAULT 'remote,hybrid,onsite'"], // the kinds of jobs in their deck
-    ['include_larger', 'INTEGER NOT NULL DEFAULT 0'], // deck includes companies over MAX_HEADCOUNT (up to LARGE_HEADCOUNT) // posting skills they said they haven't used: not suggested again
+    ['include_larger', 'INTEGER NOT NULL DEFAULT 0'], // deck includes companies over MAX_HEADCOUNT (up to LARGE_HEADCOUNT)
+    ['job_types', "TEXT NOT NULL DEFAULT 'fulltime,contract'"], // full-time and/or contract & part-time jobs in their deck // posting skills they said they haven't used: not suggested again
     ['documents', "TEXT NOT NULL DEFAULT '[]'"], // [{kind, name, type, file}]: transcript, portfolio… (see documents.js)
   ]);
   // Workable joined the job boards HireMe reads: startups checked before it (and found to have none) get looked at

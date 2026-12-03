@@ -174,6 +174,7 @@ function DeckSummary() {
     [d.passed, 'you passed on'],
     [d.sameJob, 'are the same job as one you applied to (listed twice)'],
     [d.otherMode, 'don’t match Remote / Hybrid / On-site on your profile'],
+    [d.otherType ?? 0, 'are full-time or contract, which your profile leaves out'],
     [d.otherRegion, 'are only for people based in another country or region'],
     [d.otherLanguage, 'aren’t in English'],
     [d.reported, 'are at companies you reported'],
@@ -196,6 +197,9 @@ function DeckSummary() {
     </div>
   )
 }
+
+// Shown on a card only when it isn't a regular full-time job
+const EMPLOYMENT_LABEL: Record<string, string> = { contract: 'Contract', parttime: 'Part-time', internship: 'Internship' }
 
 // "REMOTE (PT to ET overlap preferred)" → "Remote (PT to ET overlap preferred)"
 const tidyPlace = (x: string) => x.replace(/\b(REMOTE|HYBRID|ONSITE|ON-SITE)\b/g, (w) => w[0] + w.slice(1).toLowerCase())
@@ -294,7 +298,7 @@ function RoleCardView({ c, onReported, notUsed, onToggle }: { c: RoleCard; onRep
           {s.location && !samePlace(s.location, c.location) && ` · ${tidyPlace(s.location)}`}
         </p>
         <p className="card-title">{c.title}</p>
-        <p className="card-meta">{[...placeParts(c), pay, c.equity && `${c.equity} equity`].filter(Boolean).join('  ·  ')}</p>
+        <p className="card-meta">{[EMPLOYMENT_LABEL[c.employment ?? ''], ...placeParts(c), pay, c.equity && `${c.equity} equity`].filter(Boolean).join('  ·  ')}</p>
       </header>
       {/* No scrolling text on the card, so a swipe works from anywhere; the full description is a tap away. */}
       <div className="card-body">

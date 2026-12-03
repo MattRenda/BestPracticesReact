@@ -231,6 +231,29 @@ export function DevProfileView({ isGuest, pendingEmail, onSaved }: { isGuest: bo
               )
             })}
           </fieldset>
+          <fieldset className="field radios inline">
+            <legend>Full-time or contract</legend>
+            {(
+              [
+                ['fulltime', 'Full-time'],
+                ['contract', 'Contract & part-time'],
+              ] as const
+            ).map(([v, label]) => {
+              const on = p.job_types ?? (['fulltime', 'contract'] as const)
+              const checked = on.includes(v)
+              return (
+                <label key={v}>
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    disabled={checked && on.length === 1} // at least one kind stays on
+                    onChange={() => update({ job_types: (['fulltime', 'contract'] as const).filter((t) => (t === v ? !checked : on.includes(t))) })}
+                  />
+                  {label}
+                </label>
+              )
+            })}
+          </fieldset>
           <label className="check">
             <input type="checkbox" checked={!!p.include_larger} onChange={(e) => update({ include_larger: e.target.checked })} />
             Include companies over 50 people <span className="muted small">(up to 1,000)</span>

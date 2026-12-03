@@ -26,6 +26,7 @@ export interface DevProfile {
   work_pref?: WorkPref
   work_modes?: WorkMode[] // the kinds of jobs in their deck
   include_larger?: boolean // deck includes companies over 50 people (up to 1,000)
+  job_types?: ('fulltime' | 'contract')[] // full-time and/or contract & part-time jobs in their deck
   years?: number | null
   skills?: string
   bio?: string
@@ -113,6 +114,7 @@ export interface RoleCard {
   description: string
   location: string
   work_mode: WorkMode
+  employment?: string // 'contract' | 'parttime' | 'internship' | 'fulltime' | '' (not said)
   salary_min: number | null
   salary_max: number | null
   equity: string

@@ -458,3 +458,29 @@ test('the deck summary says where the live roles went', async () => {
   assert.equal(d.live, d.liked + d.passed + d.sameJob + d.reported + d.otherLanguage + d.otherRegion + d.otherMode + d.left, 'every live role is accounted for');
   assert.ok((await dev.req('GET', '/deck')).body.some((c) => c.id === shown.rid));
 });
+
+test('Full-time or contract on the profile filters the deck, and the summary counts what it hides', async () => {
+  const full = listedRole({ name: 'Type Full' });
+  const gig = listedRole({ name: 'Type Gig' });
+  const part = listedRole({ name: 'Type Part' });
+  db.prepare("UPDATE roles SET employment = 'contract' WHERE id = ?").run(gig.rid);
+  db.prepare("UPDATE roles SET employment = 'parttime' WHERE id = ?").run(part.rid);
+  const dev = client();
+  await dev.signIn('types@example.com');
+  const ids = async () => (await dev.req('GET', '/deck')).body.map((c) => c.id);
+
+  let saved = (await dev.req('PUT', '/profile', { ...DEV_PROFILE })).body;
+  assert.deepEqual(saved.job_types, ['fulltime', 'contract'], 'both by default');
+  let now = await ids();
+  assert.ok([full, gig, part].every((r) => now.includes(r.rid)));
+  assert.equal((await dev.req('GET', '/deck')).body.find((c) => c.id === gig.rid).employment, 'contract', 'the card says so');
+
+  saved = (await dev.req('PUT', '/profile', { ...DEV_PROFILE, job_types: ['contract'] })).body;
+  assert.deepEqual(saved.job_types, ['contract']);
+  now = await ids();
+  assert.ok(now.includes(gig.rid) && now.includes(part.rid) && !now.includes(full.rid), 'contract & part-time only');
+  assert.ok((await dev.req('GET', '/deck/summary')).body.otherType >= 1);
+
+  saved = (await dev.req('PUT', '/profile', { ...DEV_PROFILE, job_types: [] })).body;
+  assert.deepEqual(saved.job_types, ['fulltime', 'contract'], 'none ticked means both');
+});

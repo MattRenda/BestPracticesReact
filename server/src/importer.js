@@ -114,6 +114,22 @@ export function findBoardLinks(html) {
   return out;
 }
 
+/**
+ * A job system's own label for the kind of job ("Contract", "PartTime", "Full-time"…), else what the title says
+ * ("Frontend Engineer (Contract)"): 'fulltime' | 'contract' | 'parttime' | 'internship' | '' when nothing says.
+ */
+export function employmentOf(label, title = '') {
+  const l = String(label || '');
+  if (/contract|freelanc|temporar|\btemp\b|consult/i.test(l)) return 'contract';
+  if (/part/i.test(l)) return 'parttime';
+  if (/intern/i.test(l)) return 'internship';
+  if (/full/i.test(l)) return 'fulltime';
+  const t = String(title || '');
+  if (/\b(contract(or)?|freelance(r)?|consultant|fractional)\b/i.test(t)) return 'contract';
+  if (/\bpart[- ]time\b/i.test(t)) return 'parttime';
+  return '';
+}
+
 // ---------- job boards ----------
 
 /** Normalized job: { external_id, title, description, location, work_mode, salary_min, salary_max, equity, apply_url, posted_at } */
@@ -137,6 +153,7 @@ export async function fetchBoard(ats, slug, get) {
           equity: comps.some((c) => /Equity/i.test(c.compensationType)) ? 'Offers' : '',
           apply_url: j.applyUrl || j.jobUrl || `https://jobs.ashbyhq.com/${slug}`,
           posted_at: j.publishedAt || null,
+          employment: employmentOf(j.employmentType, j.title),
         };
       });
   }
@@ -154,6 +171,7 @@ export async function fetchBoard(ats, slug, get) {
       apply_url: j.absolute_url || `https://job-boards.greenhouse.io/${slug}/jobs/${j.id}`,
       company: j.company_name || '', // whose board this really is (guessed slugs collide: "burnt" is XION's)
       posted_at: j.first_published || j.updated_at || null,
+      employment: employmentOf('', j.title), // Greenhouse doesn't say: the title might
     }));
   }
   if (ats === 'lever') {
@@ -173,6 +191,7 @@ export async function fetchBoard(ats, slug, get) {
         equity: '',
         apply_url: j.applyUrl || (j.hostedUrl ? `${j.hostedUrl}/apply` : `https://jobs.lever.co/${slug}`),
         posted_at: j.createdAt ? new Date(j.createdAt).toISOString() : null,
+        employment: employmentOf(j.categories?.commitment, j.text),
       };
     });
   }
@@ -196,6 +215,7 @@ export async function fetchBoard(ats, slug, get) {
         apply_url: j.application_url || `https://apply.workable.com/j/${j.shortcode}/apply`,
         company: d.name || '',
         posted_at: j.published_on || j.created_at || null,
+        employment: employmentOf(j.employment_type, j.title),
       };
     });
   }
@@ -224,19 +244,20 @@ export function saveBoardJobs(db, startupId, jobs, stats = { roles_added: 0, rol
       skills,
       apply_url: j.apply_url,
       posted_at: j.posted_at,
+      employment: j.employment || '',
     };
     const existing = db.prepare('SELECT id FROM roles WHERE startup_id = ? AND external_id = ?').get(startupId, j.external_id);
     if (existing) {
       db.prepare(
         `UPDATE roles SET title=@title, description=@description, location=@location, work_mode=@work_mode, salary_min=@salary_min,
-           salary_max=@salary_max, equity=@equity, skills=@skills, apply_url=@apply_url, posted_at=@posted_at, status='open'
+           salary_max=@salary_max, equity=@equity, skills=@skills, apply_url=@apply_url, posted_at=@posted_at, employment=@employment, status='open'
          WHERE id = @id`,
       ).run({ ...updatable(row), id: existing.id });
       stats.roles_updated++;
     } else {
       db.prepare(
-        `INSERT INTO roles (startup_id, external_id, source, title, description, location, work_mode, salary_min, salary_max, equity, skills, apply_url, posted_at)
-         VALUES (@startup_id, @external_id, 'ats', @title, @description, @location, @work_mode, @salary_min, @salary_max, @equity, @skills, @apply_url, @posted_at)`,
+        `INSERT INTO roles (startup_id, external_id, source, title, description, location, work_mode, salary_min, salary_max, equity, skills, apply_url, posted_at, employment)
+         VALUES (@startup_id, @external_id, 'ats', @title, @description, @location, @work_mode, @salary_min, @salary_max, @equity, @skills, @apply_url, @posted_at, @employment)`,
       ).run(row);
       stats.roles_added++;
     }

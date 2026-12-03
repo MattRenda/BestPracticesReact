@@ -1,9 +1,9 @@
-// Startups that take applications by email, from Hacker News' monthly "Ask HN: Who is hiring?"
-// threads (read through HN's public Algolia API). HireMe can send these applications itself with
+// Startups that take applications by email, from Hacker News' monthly "Ask HN: Who is hiring?" threads, and paid
+// gigs from its monthly "Freelancer? Seeking freelancer?" threads (both read through HN's public Algolia API). HireMe can send these applications itself with
 // one swipe: no forms and no bot checks. Posts are only kept when the company is confirmed at 50
 // people or fewer, either from YC's directory or from the post stating its team size.
 
-import { extractSkills, htmlToText, isDevRole } from './importer.js';
+import { employmentOf, extractSkills, htmlToText, isDevRole } from './importer.js';
 import { looksLikeAgency, siteDomain } from './rules.js';
 import { LARGE_HEADCOUNT } from './db.js';
 
@@ -88,6 +88,48 @@ export function parseHiringPost(html) {
     teamSize: teamSizeFrom(text),
     stage: earlyStageFrom(text),
     yc,
+    employment: employmentOf(segs.slice(1).join(' | ')),
+    text: text.slice(0, 6000),
+  };
+}
+
+const PLACEISH = /remote|onsite|on-site|hybrid|\b[A-Z][a-z]+,?\s+[A-Z]{2}\b|san francisco|new york|nyc|london|berlin|toronto|seattle|austin|boston|\b(us|usa|eu|uk|anywhere|worldwide)\b/i;
+/**
+ * One "Freelancer? Seeking freelancer?" post → the same shape as parseHiringPost, for paid developer gigs only:
+ * "SEEKING FREELANCER | Remote | React developer for … | email". Freelancers advertising themselves ("SEEKING WORK")
+ * and posts without an email to reply to are skipped.
+ */
+export function parseFreelancerPost(html) {
+  const text = hnText(html);
+  if (!/^\s*seeking\s+freelancers?\b/i.test(text)) return null;
+  const head = text.slice(0, 600);
+  if (!isDevRole(head) && extractSkills(head).length === 0) return null;
+  if (/do not email|don'?t email|no emails/i.test(text)) return null;
+  if (looksLikeAgency(head) || /\bour client\b|on behalf of/i.test(text)) return null;
+  const email = findEmail(text);
+  if (!email) return null;
+  const header = text.split('\n')[0];
+  const segs = header.split(/\s*\|\s*/).map((x) => x.trim()).filter(Boolean).slice(1);
+  const links = [...String(html).matchAll(/href="([^"]+)"/gi)].map((m) => m[1].replace(/&#x2F;/g, '/').replace(/&amp;/g, '&'));
+  const site = links.find((u) => /^https?:\/\//.test(u) && !ATS_HOSTS.test(u)) || '';
+  const website = site || (!FREE_MAIL.test(email) ? `https://${email.split('@')[1]}` : '');
+  const locSeg = segs.find((x) => PLACEISH.test(x) && x.length <= 60) || '';
+  // The gig itself: a developer role, else a segment naming the work in tech terms ("Python script for invoices")
+  const roleSeg = segs.find((x) => x !== locSeg && isDevRole(x)) || segs.find((x) => x !== locSeg && extractSkills(x).length) || '';
+  // A company is a name ("Acme", "Lumen Labs"), not a description of the work
+  const named = segs.find((x) => x !== roleSeg && x !== locSeg && x.split(/\s+/).length <= 3 && /^[A-Z0-9]/.test(x) && !/\$|\d+\s*(\/|per)\s*(h|hr|hour|week|month)|contract|freelanc|part[- ]time|https?:|@/i.test(x));
+  const domainName = website ? siteDomain(website).split('.')[0] : '';
+  return {
+    company: named || (domainName ? domainName[0].toUpperCase() + domainName.slice(1) : 'Freelance client'),
+    title: (roleSeg || 'Freelance developer').replace(/\s+/g, ' ').slice(0, 120),
+    location: locSeg.slice(0, 120),
+    workMode: /hybrid/i.test(locSeg) ? 'hybrid' : locSeg && !/remote|anywhere|worldwide/i.test(locSeg) ? 'onsite' : 'remote', // gigs are remote unless they say a place
+    email,
+    website,
+    teamSize: null,
+    stage: 'Freelance gig', // size doesn't matter for a gig (0 = not over the limit)
+    yc: false,
+    employment: 'contract',
     text: text.slice(0, 6000),
   };
 }
@@ -100,20 +142,24 @@ export async function importHn(db, { fetchImpl = fetch, log = console, stats, mo
     return r.json();
   };
   const found = await get(`${API}/search_by_date?tags=story,author_whoishiring&hitsPerPage=12`);
-  const threads = (found.hits || []).filter((h) => /who is hiring/i.test(h.title || '')).slice(0, months);
+  const hiring = (found.hits || []).filter((h) => /who is hiring/i.test(h.title || '')).slice(0, months);
+  const gigs = (found.hits || []).filter((h) => /seeking freelancer/i.test(h.title || '')).slice(0, months);
+  const threads = [...hiring.map((h) => ({ ...h, gigs: false })), ...gigs.map((h) => ({ ...h, gigs: true }))];
   const seen = new Set();
-  const n = { posts: 0, email: 0, added: 0 };
+  const n = { posts: 0, email: 0, gigs: 0, added: 0 };
   for (const th of threads) {
     const item = await get(`${API}/items/${th.objectID}`);
     for (const c of item.children || []) {
       if (!c.text) continue;
       n.posts++;
-      const p = parseHiringPost(c.text);
+      const p = th.gigs ? parseFreelancerPost(c.text) : parseHiringPost(c.text);
       if (!p) continue;
       n.email++;
+      if (th.gigs) n.gigs++;
+      const anonymous = p.company === 'Freelance client'; // a gig that names no company: its own entry, never merged
       const domain = siteDomain(p.website);
       // Size: YC's directory first, then what the post says. Unknown size stays out.
-      const known = (domain && db.prepare('SELECT * FROM startups WHERE domain = ?').get(domain)) || db.prepare('SELECT * FROM startups WHERE lower(name) = lower(?)').get(p.company);
+      const known = anonymous ? null : (domain && db.prepare('SELECT * FROM startups WHERE domain = ?').get(domain)) || db.prepare('SELECT * FROM startups WHERE lower(name) = lower(?)').get(p.company);
       // 0 = size not stated but the post is seed / founding-team, which is under 50 by definition.
       // A startup HireMe itself created from an earlier HN post is re-checked against the post each time.
       const trusted = known && known.source !== 'hn' ? known.headcount : null;
@@ -126,7 +172,7 @@ export async function importHn(db, { fetchImpl = fetch, log = console, stats, mo
         startupId = Number(
           db
             .prepare("INSERT INTO startups (name, website, domain, headcount, location, status, source, one_liner, stage) VALUES (?, ?, ?, ?, ?, 'listed', 'hn', '', ?)")
-            .run(p.company, p.website || '', domain || `${p.company.toLowerCase().replace(/\W+/g, '')}.hn`, headcount, p.location, p.stage || '').lastInsertRowid,
+            .run(p.company, p.website || '', anonymous ? `gig-${c.id}.hn` : domain || `${p.company.toLowerCase().replace(/\W+/g, '')}.hn`, headcount, p.location, p.stage || '').lastInsertRowid,
         );
         stats.startups_added++;
       }
@@ -143,10 +189,12 @@ export async function importHn(db, { fetchImpl = fetch, log = console, stats, mo
         apply_url: `https://news.ycombinator.com/item?id=${c.id}`,
         apply_email: p.email,
         posted_at: c.created_at || null,
+        employment: p.employment || '',
       };
       const existing = db.prepare('SELECT id FROM roles WHERE external_id = ?').get(externalId);
       if (existing) {
-        db.prepare("UPDATE roles SET title=@title, description=@description, location=@location, work_mode=@work_mode, skills=@skills, apply_email=@apply_email, status='open' WHERE id=@id").run({
+        db.prepare("UPDATE roles SET title=@title, description=@description, location=@location, work_mode=@work_mode, skills=@skills, apply_email=@apply_email, employment=@employment, status='open' WHERE id=@id").run({
+          employment: row.employment,
           title: row.title,
           description: row.description,
           location: row.location,
@@ -158,8 +206,8 @@ export async function importHn(db, { fetchImpl = fetch, log = console, stats, mo
         stats.roles_updated++;
       } else {
         db.prepare(
-          `INSERT INTO roles (startup_id, external_id, source, title, description, location, work_mode, skills, apply_url, apply_email, posted_at)
-           VALUES (@startup_id, @external_id, 'hn', @title, @description, @location, @work_mode, @skills, @apply_url, @apply_email, @posted_at)`,
+          `INSERT INTO roles (startup_id, external_id, source, title, description, location, work_mode, skills, apply_url, apply_email, posted_at, employment)
+           VALUES (@startup_id, @external_id, 'hn', @title, @description, @location, @work_mode, @skills, @apply_url, @apply_email, @posted_at, @employment)`,
         ).run(row);
         stats.roles_added++;
         n.added++;
@@ -173,6 +221,6 @@ export async function importHn(db, { fetchImpl = fetch, log = console, stats, mo
         db.prepare("UPDATE roles SET status = 'closed' WHERE id = ?").run(r.id);
         stats.roles_closed++;
       }
-  log.info?.(`[import] Hacker News: ${n.posts} posts, ${n.email} take email applications, +${n.added} roles at companies of ${LARGE_HEADCOUNT} or fewer`);
+  log.info?.(`[import] Hacker News: ${n.posts} posts, ${n.email} take email applications (${n.gigs} freelance gigs), +${n.added} roles at companies of ${LARGE_HEADCOUNT} or fewer`);
   return n;
 }

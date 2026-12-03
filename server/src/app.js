@@ -120,6 +120,10 @@ export function createApp(
   // The kinds of jobs a developer wants in their deck: Remote, Hybrid, On-site (any of them; none ticked means all).
   const MODES = ['remote', 'hybrid', 'onsite'];
   const modeList = (v) => String(v || '').split(',').filter((m) => MODES.includes(m));
+  // Full-time and/or contract & part-time jobs (a role that doesn't say counts as full-time).
+  const JOB_TYPES = ['fulltime', 'contract'];
+  const typeList = (v) => String(v || '').split(',').filter((t) => JOB_TYPES.includes(t));
+  const typeOf = (employment) => (employment === 'contract' || employment === 'parttime' ? 'contract' : 'fulltime');
   /** From a profile save: the ticked modes, or (older clients and onboarding) the one work_pref they chose. */
   function workModes(b) {
     const ticked = Array.isArray(b.work_modes) ? MODES.filter((m) => b.work_modes.includes(m)) : [];
@@ -136,6 +140,7 @@ export function createApp(
           auto_apply: undefined,
           work_modes: modeList(p.work_modes).length ? modeList(p.work_modes) : MODES,
           include_larger: !!p.include_larger,
+          job_types: typeList(p.job_types).length ? typeList(p.job_types) : JOB_TYPES,
           tailor_resume: p.tailor_resume !== 0,
           saved_answers: parse(p.saved_answers, []),
           documents: parse(p.documents, []).map(({ kind, name }) => ({ kind, name })),
@@ -286,6 +291,7 @@ export function createApp(
       location: str(b.location, 80),
       work_modes: workModes(b).join(','),
       include_larger: b.include_larger ? 1 : 0,
+      job_types: (Array.isArray(b.job_types) && JOB_TYPES.filter((t) => b.job_types.includes(t)).length ? JOB_TYPES.filter((t) => b.job_types.includes(t)) : JOB_TYPES).join(','),
       years: int(b.years),
       skills: skillList(b.skills).slice(0, 30).join(', '),
       bio: str(b.bio, 1500),
@@ -313,14 +319,14 @@ export function createApp(
     p.work_pref = p.work_modes.includes(',') ? 'any' : p.work_modes;
     db.prepare(
       `INSERT INTO dev_profiles (user_id, name, headline, location, work_pref, years, skills, bio, experience, links, salary_min, visible,
-         phone, work_authorized, needs_sponsorship, us_citizen, auto_apply, saved_answers, form_salary, form_notice, form_relocate, form_onsite, tailor_resume, work_modes, include_larger)
+         phone, work_authorized, needs_sponsorship, us_citizen, auto_apply, saved_answers, form_salary, form_notice, form_relocate, form_onsite, tailor_resume, work_modes, include_larger, job_types)
        VALUES (@user_id, @name, @headline, @location, @work_pref, @years, @skills, @bio, @experience, @links, @salary_min, @visible,
-         @phone, @work_authorized, @needs_sponsorship, @us_citizen, @auto_apply, @saved_answers, @form_salary, @form_notice, @form_relocate, @form_onsite, @tailor_resume, @work_modes, @include_larger)
+         @phone, @work_authorized, @needs_sponsorship, @us_citizen, @auto_apply, @saved_answers, @form_salary, @form_notice, @form_relocate, @form_onsite, @tailor_resume, @work_modes, @include_larger, @job_types)
        ON CONFLICT (user_id) DO UPDATE SET name=@name, headline=@headline, location=@location, work_pref=@work_pref, years=@years,
          skills=@skills, bio=@bio, experience=@experience, links=@links, salary_min=@salary_min, visible=@visible,
          phone=@phone, work_authorized=@work_authorized, needs_sponsorship=@needs_sponsorship, us_citizen=@us_citizen, auto_apply=@auto_apply,
          saved_answers=@saved_answers, form_salary=@form_salary, form_notice=@form_notice, form_relocate=@form_relocate,
-         form_onsite=@form_onsite, tailor_resume=@tailor_resume, work_modes=@work_modes, include_larger=@include_larger,
+         form_onsite=@form_onsite, tailor_resume=@tailor_resume, work_modes=@work_modes, include_larger=@include_larger, job_types=@job_types,
          updated_at=datetime('now')`,
     ).run({ user_id: req.user.id, ...p });
     const saved = getProfile(req.user.id);
@@ -502,16 +508,19 @@ export function createApp(
       otherLanguage: 0,
       otherRegion: 0,
       otherMode: 0,
+      otherType: 0,
       left: 0,
     };
     const rows = db
-      .prepare(`SELECT r.title, r.description, r.location, r.work_mode, r.lang ${base} AND ${notSwiped} AND NOT ${sameJob} AND NOT ${reported}`)
+      .prepare(`SELECT r.title, r.description, r.location, r.work_mode, r.lang, r.employment ${base} AND ${notSwiped} AND NOT ${sameJob} AND NOT ${reported}`)
       .all({ max, me: req.user.id });
     const modes = new Set(me?.work_modes || []);
+    const types = new Set(me?.job_types || JOB_TYPES);
     for (const r of rows) {
       if (r.lang && r.lang !== 'en') out.otherLanguage++;
       else if (!livesInRegion(me?.location, regionLimit(r))) out.otherRegion++;
       else if (!modes.has(r.work_mode)) out.otherMode++;
+      else if (!types.has(typeOf(r.employment))) out.otherType++;
       else out.left++;
     }
     res.json(out);
@@ -545,7 +554,8 @@ export function createApp(
     // unless the developer is based there.
     // Only the kinds of jobs they asked for (Remote / Hybrid / On-site, on their profile).
     const modes = new Set(me.work_modes);
-    const scored = rows.filter((r) => modes.has(r.work_mode) && (!r.lang || r.lang === 'en') && livesInRegion(me.location, regionLimit(r))).map((r) => {
+    const types = new Set(me.job_types); // full-time and/or contract & part-time
+    const scored = rows.filter((r) => modes.has(r.work_mode) && types.has(typeOf(r.employment)) && (!r.lang || r.lang === 'en') && livesInRegion(me.location, regionLimit(r))).map((r) => {
       const overlap = skillList(r.skills).filter((k) => mine.has(k));
       const underpays = me.salary_min && r.salary_max && r.salary_max < me.salary_min ? 1 : 0;
       return { r, overlap, score: overlap.length * 3 - underpays * 6 };
@@ -558,6 +568,7 @@ export function createApp(
         description: r.description,
         location: r.location,
         work_mode: r.work_mode,
+        employment: r.employment || '',
         salary_min: r.salary_min,
         salary_max: r.salary_max,
         equity: r.equity,
