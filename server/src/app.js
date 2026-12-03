@@ -461,12 +461,16 @@ export function createApp(
 
   // Roles in the deck: startups that take applications by email (always), plus the form systems that are on.
   // All are on unless an admin switches one off; a form HireMe can't get through fails quietly.
-  const FORM_SYSTEMS = ['ashby', 'greenhouse', 'lever', 'other'];
+  const FORM_SYSTEMS = ['ashby', 'greenhouse', 'lever', 'workable', 'other'];
+  // A form system added after an admin saved their choices starts on (they never had the chance to switch it off).
+  const ADDED_LATER = ['workable'];
   const formSystems = () => {
     const row = db.prepare("SELECT value FROM settings WHERE key = 'form_ats'").get();
     if (!row) return FORM_SYSTEMS;
     const v = parse(row.value, []);
-    return Array.isArray(v) ? v.filter((x) => FORM_SYSTEMS.includes(x)) : [];
+    const seen = parse(db.prepare("SELECT value FROM settings WHERE key = 'form_ats_seen'").get()?.value, []);
+    const on = Array.isArray(v) ? v.filter((x) => FORM_SYSTEMS.includes(x)) : [];
+    return [...on, ...ADDED_LATER.filter((x) => !seen.includes(x) && !on.includes(x))];
   };
   const systemOf = "COALESCE(NULLIF(s.ats, 'none'), 'other')";
   const SENDABLE = () => {
@@ -1135,6 +1139,7 @@ export function createApp(
   app.post('/api/admin/apply-methods', requireAdmin, (req, res) => {
     const on = (Array.isArray(req.body?.enabled) ? req.body.enabled : []).filter((x) => FORM_SYSTEMS.includes(x));
     db.prepare("INSERT INTO settings (key, value) VALUES ('form_ats', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(JSON.stringify(on));
+    db.prepare("INSERT INTO settings (key, value) VALUES ('form_ats_seen', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(JSON.stringify(FORM_SYSTEMS));
     res.json({ enabled: on });
   });
 

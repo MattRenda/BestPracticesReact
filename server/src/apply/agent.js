@@ -884,6 +884,9 @@ export function createApplier(
     try {
       await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 });
       await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+      // A cookie banner can sit over the form (Workable's does): take the privacy-preserving choice when offered.
+      const decline = page.getByRole('button', { name: /^\s*(decline all|reject all|decline|reject|only necessary|necessary only|essential only)\s*$/i }).first();
+      if (await decline.isVisible().catch(() => false)) await decline.click({ timeout: 3000 }).catch(() => {});
 
       if ((await visibleCount(page, 'input:not([type=hidden]), textarea')) < 3) {
         const name = /^\s*(apply|apply now|apply for this (job|position|role)|i'?m interested)\s*$/i;

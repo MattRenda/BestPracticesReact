@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Software Engineer - Acme - Application</title>
+<style>
+  body { font-family: sans-serif; margin: 0; }
+  form { padding: 16px 16px 260px; }
+  .field { margin: 12px 0; }
+  /* Like Workable's: a cookie banner fixed over the bottom of the form */
+  #cookies { position: fixed; left: 0; right: 0; bottom: 0; height: 240px; background: #fff; border-top: 1px solid #ccc; padding: 16px; z-index: 10; }
+</style></head>
+<body>
+  <!-- Shaped like apply.workable.com: firstname/lastname, aria-labelledby questions, Yes/No radios, a cookie banner -->
+  <form id="f">
+    <div class="field"><label for="firstname">First name *</label><input id="firstname" name="firstname" required></div>
+    <div class="field"><label for="lastname">Last name *</label><input id="lastname" name="lastname" required></div>
+    <div class="field"><label for="email">Email *</label><input id="email" name="email" type="email" required></div>
+    <div class="field"><label for="phone">Phone</label><input id="phone" name="phone" type="tel"></div>
+    <div class="field"><span id="CA_1_label">Why are you interested in this role?</span> *<textarea name="CA_1" aria-labelledby="CA_1_label" required></textarea></div>
+    <fieldset class="field" aria-labelledby="QA_2_label" style="margin-top: 400px">
+      <span id="QA_2_label">Are you legally authorized to work in the United States? *</span>
+      <label><input type="radio" name="QA_2" value="yes" required> YES</label>
+      <label><input type="radio" name="QA_2" value="no"> NO</label>
+    </fieldset>
+    <button type="submit">Submit application</button>
+  </form>
+  <div id="cookies">We use cookies. <button type="button" onclick="this.parentElement.remove()">Accept all</button> <button type="button" onclick="this.parentElement.remove(); fetch('/cookies-declined')">Decline all</button></div>
+</body>
+</html>

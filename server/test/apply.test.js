@@ -18,6 +18,7 @@ const env = { CHROME_PATH: process.env.CHROME_PATH || (existsSync('/opt/google/c
 let site, siteBase, server, base, app, db, applier;
 const submissions = [];
 const picked = []; // places chosen in the type-ahead test page
+let cookiesDeclined = false;
 let browserOk = true;
 
 before(async () => {
@@ -28,6 +29,8 @@ before(async () => {
   s.get('/gh-attach', (_req, res) => res.sendFile(path.join(here, 'fixtures/greenhouse-attach.html')));
   s.get('/typeahead', (_req, res) => res.sendFile(path.join(here, 'fixtures/typeahead.html')));
   s.get('/slow-submit', (_req, res) => res.sendFile(path.join(here, 'fixtures/slow-submit.html')));
+  s.get('/workable', (_req, res) => res.sendFile(path.join(here, 'fixtures/workable.html')));
+  s.get('/cookies-declined', (_req, res) => ((cookiesDeclined = true), res.end()));
   s.get('/slow-done', (_req, res) => res.end());
   s.get('/picked', (req, res) => (picked.push(String(req.query.v)), res.end()));
   // A stand-in for a real check: tapping it tells the page it passed (the page then removes it)
@@ -589,6 +592,14 @@ test('a "Start typing…" box that lists nothing until you type still gets answe
   assert.equal(a?.answer, 'Other', 'HireMe isn’t a choice, so the honest pick is Other');
   // "Location" alone, places only after typing: their city, in their state (not the Nova Scotia one listed first).
   assert.deepEqual(picked, ['Sacramento, California, United States']);
+});
+
+test('a Workable-style form behind a cookie banner: cookies declined, then everything filled', async (t) => {
+  if (!browserOk) return t.skip('no headless browser available');
+  const r = await applier.testRun(`${siteBase}/workable`, { company: 'Acme', title: 'Software Engineer' });
+  assert.equal(cookiesDeclined, true, 'the privacy-preserving choice');
+  assert.deepEqual(r.missing, [], `asked: ${r.missing}`);
+  assert.equal(r.state, 'practiced');
 });
 
 test('a Submit button still spinning past 25 seconds is waited out, and the thank-you counts', async (t) => {

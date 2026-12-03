@@ -223,6 +223,12 @@ export function openDb(file = DB_PATH) {
     ['include_larger', 'INTEGER NOT NULL DEFAULT 0'], // deck includes companies over MAX_HEADCOUNT (up to LARGE_HEADCOUNT) // posting skills they said they haven't used: not suggested again
     ['documents', "TEXT NOT NULL DEFAULT '[]'"], // [{kind, name, type, file}]: transcript, portfolio… (see documents.js)
   ]);
+  // Workable joined the job boards HireMe reads: startups checked before it (and found to have none) get looked at
+  // again on the next import. Once.
+  if (!db.prepare("SELECT 1 FROM settings WHERE key = 'workable_rechecked'").get()) {
+    db.prepare("UPDATE startups SET ats_checked_at = NULL WHERE ats = 'none'").run();
+    db.prepare("INSERT INTO settings (key, value) VALUES ('workable_rechecked', '1')").run();
+  }
   // There's no check step any more (a right swipe confirms the job's skills; HireMe tailors and sends).
   db.prepare('UPDATE dev_profiles SET review_first = 0, verify_resume = 0 WHERE review_first = 1 OR verify_resume = 1').run();
   // "How you want to work" (one choice, used only to rank) became the deck's Remote / Hybrid / On-site filter.

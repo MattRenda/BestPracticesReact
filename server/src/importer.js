@@ -97,14 +97,19 @@ const slugify = (s) =>
 /** Finds a job-board link in a page: jobs.ashbyhq.com/x, boards.greenhouse.io/x, jobs.lever.co/x… */
 export function findBoardLinks(html) {
   const out = [];
-  const re = /(?:https?:)?\/\/(jobs\.ashbyhq\.com|(?:job-)?boards(?:-api)?\.greenhouse\.io|jobs\.lever\.co|api\.lever\.co\/v0\/postings)\/(?:embed\/job_board(?:\/js)?\?for=)?([A-Za-z0-9._-]+)/g;
+  const re = /(?:https?:)?\/\/(jobs\.ashbyhq\.com|(?:job-)?boards(?:-api)?\.greenhouse\.io|jobs\.lever\.co|api\.lever\.co\/v0\/postings|apply\.workable\.com)\/(?:embed\/job_board(?:\/js)?\?for=)?([A-Za-z0-9._-]+)/g;
   let m;
   while ((m = re.exec(String(html)))) {
     const host = m[1];
     const slug = m[2];
-    if (!slug || /^(v1|embed|api|jobs|boards)$/i.test(slug)) continue;
-    const ats = host.includes('ashby') ? 'ashby' : host.includes('greenhouse') ? 'greenhouse' : 'lever';
+    if (!slug || /^(v1|embed|api|jobs|boards|j)$/i.test(slug)) continue; // apply.workable.com/j/… is one job, not a board
+    const ats = host.includes('ashby') ? 'ashby' : host.includes('greenhouse') ? 'greenhouse' : host.includes('workable') ? 'workable' : 'lever';
     if (!out.some((b) => b.ats === ats && b.slug === slug)) out.push({ ats, slug });
+  }
+  for (const w of String(html).matchAll(/(?:https?:)?\/\/([a-z0-9-]+)\.workable\.com\b/gi)) {
+    const slug = w[1].toLowerCase();
+    if (['apply', 'www', 'jobs', 'help', 'resources'].includes(slug) || out.some((b) => b.ats === 'workable' && b.slug === slug)) continue;
+    out.push({ ats: 'workable', slug }); // the older {account}.workable.com careers address
   }
   return out;
 }
@@ -168,6 +173,29 @@ export async function fetchBoard(ats, slug, get) {
         equity: '',
         apply_url: j.applyUrl || (j.hostedUrl ? `${j.hostedUrl}/apply` : `https://jobs.lever.co/${slug}`),
         posted_at: j.createdAt ? new Date(j.createdAt).toISOString() : null,
+      };
+    });
+  }
+  if (ats === 'workable') {
+    // Workable's public endpoint for a company's own published jobs (as documented in its help center).
+    const d = await get(`https://www.workable.com/api/accounts/${encodeURIComponent(slug)}?details=true`);
+    if (d === null) return null;
+    return (d?.jobs || []).map((j) => {
+      const remote = j.telecommuting === true || j.telecommuting === 'true';
+      const place = [j.city, j.state, j.country].filter(Boolean).join(', ');
+      return {
+        external_id: `workable:${j.shortcode}`,
+        title: j.title || '',
+        description: htmlToText(j.description || ''),
+        // "Remote · Mexico": a remote job tied to a country stays region-limited (see regions.js)
+        location: remote ? (j.country && !/united states/i.test(j.country) ? `Remote · ${place}` : 'Remote') : place,
+        work_mode: remote ? 'remote' : workMode(place),
+        salary_min: null,
+        salary_max: null,
+        equity: '',
+        apply_url: j.application_url || `https://apply.workable.com/j/${j.shortcode}/apply`,
+        company: d.name || '',
+        posted_at: j.published_on || j.created_at || null,
       };
     });
   }
@@ -286,7 +314,7 @@ export function createImporter(db, { fetchImpl = fetch, log = console, concurren
     const nameRe = new RegExp(`\\b${company.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
     const guesses = [...new Set([company.slug, slugify(company.name), domain.split('.')[0]].filter(Boolean))];
     for (const slug of guesses)
-      for (const ats of ['ashby', 'greenhouse', 'lever']) {
+      for (const ats of ['ashby', 'greenhouse', 'lever', 'workable']) {
         try {
           const jobs = await fetchBoard(ats, slug, get);
           // Only trust a guessed board if its posts mention the company — names collide.

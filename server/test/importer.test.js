@@ -253,3 +253,35 @@ test('a guessed Greenhouse board that names another company is not this startup�
   assert.equal(belongsToOther([{ company: 'Burnt Labs' }], 'Burnt'), false);
   assert.equal(belongsToOther([{ title: 'x' }], 'Burnt'), false, 'boards that don’t name a company are judged other ways');
 });
+
+test('Workable: board links on a company site, and its public jobs feed', async () => {
+  const { fetchBoard } = await import('../src/importer.js');
+  assert.deepEqual(findBoardLinks('<a href="https://apply.workable.com/acme/">Jobs</a> <a href="https://apply.workable.com/j/81B46579FE">one job</a> <a href="https://globex.workable.com">old</a>'), [
+    { ats: 'workable', slug: 'acme' },
+    { ats: 'workable', slug: 'globex' },
+  ]);
+  const feed = {
+    name: 'Acme',
+    jobs: [
+      { title: 'Software Engineer', shortcode: 'A1', telecommuting: true, country: 'United States', city: 'Austin', state: 'Texas', application_url: 'https://apply.workable.com/j/A1/apply', published_on: '2026-11-20', description: '<p>React and Node</p>' },
+      { title: 'Software Engineer', shortcode: 'B2', telecommuting: true, country: 'Mexico', city: '', state: '', description: '<p>US hours</p>' },
+      { title: 'Backend Engineer', shortcode: 'C3', telecommuting: false, country: 'United States', city: 'San Francisco', state: 'California', description: '' },
+    ],
+  };
+  const urls = [];
+  const jobs = await fetchBoard('workable', 'acme', async (u) => (urls.push(u), feed));
+  assert.equal(urls[0], 'https://www.workable.com/api/accounts/acme?details=true');
+  assert.deepEqual(
+    jobs.map((j) => [j.external_id, j.location, j.work_mode]),
+    [
+      ['workable:A1', 'Remote', 'remote'],
+      ['workable:B2', 'Remote · Mexico', 'remote'],
+      ['workable:C3', 'San Francisco, California, United States', 'onsite'],
+    ],
+  );
+  assert.equal(jobs[0].apply_url, 'https://apply.workable.com/j/A1/apply');
+  assert.equal(jobs[1].apply_url, 'https://apply.workable.com/j/B2/apply');
+  assert.equal(jobs[0].description, 'React and Node');
+  assert.equal(jobs[0].company, 'Acme');
+  assert.equal(await fetchBoard('workable', 'gone', async () => null), null, 'no such account');
+});
